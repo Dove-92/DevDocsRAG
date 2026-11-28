@@ -1,153 +1,157 @@
 # DevDocsRAG
 
-面向开发者的技术文档智能问答系统：基于 Milvus 向量检索与 BGE-M3 混合检索，结合查询分类、检索策略选择与答案可支撑性判定，通过 DashScope Qwen 流式生成带引用溯源的答案，MySQL 保存会话历史。
+面向开发者的技术文档问答系统。围绕 API 用法、配置参数、概念比较和故障排查，将文档检索、上下文管理与来源引用串成完整问答链路。支持 LangChain、Milvus、BGE / FlagEmbedding、Hugging Face Transformers 四类知识来源。
 
-A technical documentation RAG system with hybrid retrieval, reranking, and query routing.
+## 核心能力
 
-## 核心指标
-
-知识库规模：
-
-- 覆盖 4 类技术文档（LangChain / Milvus / BGE·FlagEmbedding / Hugging Face Transformers）
-- 740 篇文档，Markdown/Notebook 解析 + 父子块切分后共 32,854 条子块记录（Milvus `devdocs_final` 集合）
-
-检索与答案质量（历史评测记录，口径与样本说明见 [测试与评测](docs/testing_and_evaluation.md)）：
-
-| 指标 | 结果 | 口径摘要 |
-|---|---|---|
-| Recall@5 | 84.2%（16/19） | 离线只读检索；top-5 命中任一标注文档即记 1，按题平均；19 题为当时已确认标注的子集 |
-| MRR@10 | 63.2% | 同上；top-10 内首个命中文档排名的倒数，按题平均 |
-| 负例误答率 | 36.4%（4/11）→ 9.1%（1/11） | 真实 API 可支撑性评测；11 个负例 = 4 题主题相关但库缺失 + 1 题域外 + 6 条补充域外问句；「误答」= 未被门控拒绝且判定非 insufficient |
-| 域外问题拒答率 | 100% | 同上评测中的域外子集，全部被拒绝或判定依据不足 |
-
-服务与测试：
-
-- 端到端真实调用 p50 约 11s：`eval/eval_phase6_e2e.py`，7 个固定子集问题 × candidate_m ∈ {2, 3} 共 14 次正式计时调用（另有预热调用不计入）；p50 为最近秩分位数，小样本估计
-- 7 套回归/验收脚本共 202 项检查通过（49+59+19+25+21+15+14），汇总见 `eval/results/phase10_final_acceptance.md`
-
-> 说明：评测集 `eval/devdocs_eval_set_v1.jsonl` 共 69 题（人工标注），当前已确认且带 `expected_docs` 的检索参评样本为 21 题；上表 19 题为历史评测时点的子集规模。原始逐题结果文件（`eval/results/*.json`）按 `.gitignore` 约定不入库，仓库内保留验收汇总报告；指标受模型随机性与网络影响，复跑数值可能有小幅波动。
+- **混合检索与精排**：BGE-M3 同时生成 Dense 与 learned Sparse 向量，Milvus 加权融合；恢复父块后使用 BGE-Reranker-Large 精排。
+- **多策略检索**：查询分类后选择直接检索、HyDE、子查询或回溯；复杂问题保留原问题分支，并合并各分支证据。
+- **历史感知改写**：结合最近五轮对话消解追问，限制历史长度并校验改写结果；独立问题跳过改写，失败回退原问题。
+- **证据与引用约束**：Support Judge 判断证据充分、部分或不足；按实际上下文生成编号引用，清理越界编号。
+- **Redis 答案缓存**：独立问题精确匹配，只缓存完整且证据充分、引用有效的回答；默认 7 天 TTL、50 条 FIFO，故障回退检索。
+- **会话与流式交互**：MySQL 事务保存问答，全局保留最新 600 条；原生页面管理最多 10 个会话，通过 WebSocket 展示流式回答和来源。
 
 ## 系统架构
 
 ```mermaid
 flowchart TD
-    UI["static/index.html 前端页面"] -->|"HTTP / WebSocket"| APP["app.py FastAPI 入口"]
-    APP --> QA["qa_system.py IntegratedQASystem"]
-    APP --> MySQL[("MySQL conversations 会话历史")]
-    QA --> RAG["rag_qa/core/rag_pipeline.py RAGSystem"]
-    RAG --> QC["QueryClassifier 通用知识 / 专业咨询"]
-    RAG --> SS["StrategySelector 直接检索 / HyDE / 子查询 / 回溯"]
-    RAG --> VS["VectorStore Milvus + BGE-M3 混合检索 + Reranker"]
-    RAG --> LLM["DashScope Qwen 流式生成 + 引用溯源"]
+    UI[静态问答页面] --> API[FastAPI HTTP / WebSocket]
+    API --> Greeting{固定问候?}
+    Greeting -->|是| Fixed[预设回复]
+    Greeting -->|否| QA[问答编排]
+    QA --> History[(MySQL 最近五轮)]
+    History --> Independent{独立问题?}
+    Independent -->|是| Cache[(Redis 精确缓存)]
+    Cache -->|命中| Output[答案与引用]
+    Cache -->|未命中或故障| Rewrite[按需历史改写]
+    Independent -->|否| Rewrite
+    Rewrite --> Classify{BERT 查询分类}
+    Classify -->|通用知识| General[LLM 无文档回答]
+    Classify -->|专业咨询| Strategy[直接 / HyDE / 子查询 / 回溯]
+    Strategy --> Hybrid[BGE-M3 Dense + Sparse]
+    Hybrid --> Milvus[Milvus WeightedRanker]
+    Milvus --> Parent[父块恢复 / Reranker / 正文去重]
+    Parent --> Judge[Support Judge]
+    Judge --> Generate[证据约束生成 / 引用清理]
+    Generate --> Admission{独立问题且完整回答、充分证据、有效引用?}
+    Admission -->|是| Store[(Redis TTL / FIFO)]
+    Store --> Output
+    Admission -->|否| Output
+    General --> Output
+    Output --> Save[(MySQL 保存问答 / 全局 600 条)]
+    Save --> End[WebSocket end]
 ```
+
+每路默认召回 10 个子块，Dense / Sparse 融合最多返回 20 个。父块精排后，每个分支默认选 7 个；子查询合并结果可能超过 7 个。Judge 默认读取全部选中证据，属于准确性优先配置，需承担更多 Token 和延迟。
+
+## 技术栈
+
+Python 3.10 · FastAPI · OpenAI 兼容 SDK · PyMilvus · BGE-M3 · BGE-Reranker-Large · Transformers / PyTorch · LangChain 文档与提示词组件 · MySQL · Redis · 原生 HTML / CSS / JavaScript。
+
+Dense 与 Sparse 都来自 BGE-M3，当前未使用 BM25。生成服务由配置决定，模板使用 DashScope Qwen，保存的评测使用 DeepSeek。
 
 ## 快速开始
 
-环境要求：
-
-- Python 3.10（建议独立 conda 环境）
-- MySQL 8.x（默认数据库 `subjects_kg`）
-- Milvus 2.5.x（默认 `localhost:19530`，集合 `devdocs_final`）
-- DashScope API Key（Qwen）
-
-安装与配置：
+需要 Python 3.10、MySQL 8.x、支持 Dense / Sparse 检索的 Milvus、本地模型及一个可用的 OpenAI 兼容模型服务。Redis 服务可选，Python Redis 依赖需要安装。
 
 ```bash
-pip install -r requirements.txt
-cp config.example.ini config.ini   # Windows PowerShell: Copy-Item config.example.ini config.ini
+git clone https://github.com/Dove-92/DevDocsRAG.git
+cd DevDocsRAG
+python -m venv .venv
+source .venv/bin/activate
+# Windows PowerShell：.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+cp config.example.ini config.ini
+# Windows PowerShell：Copy-Item config.example.ini config.ini
 ```
 
-编辑 `config.ini`，至少修改 `[mysql] password` 与 `[llm] dashscope_api_key`；如 Milvus 不在本机，修改 `[milvus] host/port`。密钥也支持通过环境变量覆盖（`MYSQL_PASSWORD`、`MILVUS_HOST`、`DASHSCOPE_API_KEY` 等）。不要把真实 `config.ini` 提交到公开仓库。
+启动前：
 
-启动：
+1. 创建 MySQL 与 Milvus 数据库，模板默认名为 `devdocsrag`，填写连接配置。
+2. 下载 BGE-M3、BGE-Reranker-Large、bert-base-chinese，并训练技术文档查询分类器。
+3. 使用有权处理的文档准备 Milvus 集合；仓库不包含完整集合或与评测等价的数据快照。
+4. 在 `config.ini` 填写模型名、接口地址和密钥。需要缓存时配置 Redis；禁用缓存设 `cache_ttl = 0`。
+
+详细命令见 [部署与配置](docs/setup_and_troubleshooting.md)。
 
 ```bash
 python app.py
 ```
 
-默认监听 `0.0.0.0:8081`（可用 `HOST`、`PORT` 环境变量覆盖）。启动后访问首页 `http://127.0.0.1:8081/`，健康检查 `/health`，Swagger 文档 `/docs`。
+访问 [首页](http://127.0.0.1:8081/) 或 [接口文档](http://127.0.0.1:8081/docs)。默认监听 `0.0.0.0:8081`，可用 `HOST`、`PORT` 环境变量覆盖；个人使用可设 `HOST=127.0.0.1`。
 
-## API 接口
+## 评测结果
+
+2026-11-26，固定 100 题，使用真实 Milvus、BGE-M3、Reranker 和 DeepSeek `deepseek-flash` 顺序运行 CLI；绕过 Redis、不写正式 MySQL。
+
+| 指标 | 对照配置 | 准确性优先配置 |
+| --- | ---: | ---: |
+| 核心必答点全部正确 | 74/100 | **89/100**（10 未通过，1 unknown） |
+| 实际 Prompt 必答点覆盖，宏平均 n=94 | 66.31% | **91.42%** |
+| DirectChildRecall@5，已确认相关集合 n=91 | 0.3324 | 0.3195 |
+| DirectChildMRR@10，同上 | 0.4813 | 0.4602 |
+| 平均响应 / P95 | 10.86s / 19.20s | 22.27s / 50.76s |
+| 批次 API 调用 / Token | 301 / 290,170 | 386 / 1,000,429 |
+
+核心通过只评价必答点，不代表整篇答案或代码无误。题集已用于诊断，不是独立留出验证；两组包含组合差异，没有消融。直接检索指标下降，Token 约增至 3.45 倍。计时不含模型初始化和独立检索诊断，也不代表页面端到端延迟。
+
+[实验条件与指标口径](docs/evaluation_results.md) · [脱敏汇总与证据哈希](eval/baselines/devdocs_v2_summary_20261126.json)。原始证据、语料快照和完整输出因分发条件尚待核对而不公开，汇总不能代替独立重评。
+
+## API
 
 | 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/` | 前端首页 |
-| GET | `/health` | 健康检查 |
-| GET | `/api/sources` | 支持的技术来源 |
-| POST | `/api/create_session` | 创建会话 ID |
-| GET | `/api/history/{session_id}` | 获取最近 5 轮历史 |
-| DELETE | `/api/history/{session_id}` | 清除会话历史 |
-| POST | `/api/query` | 非流式入口；非问候问题返回转流式提示 |
+| --- | --- | --- |
+| GET | `/health` | 进程健康响应 |
+| GET | `/api/sources` | 可选来源 |
+| POST | `/api/create_session` | 创建会话 UUID，空会话不持久化 |
+| GET | `/api/sessions` | 已保存会话摘要 |
+| GET | `/api/history/{session_id}` | 最近五轮 |
+| DELETE | `/api/history/{session_id}` | 删除指定会话记录 |
+| POST | `/api/query` | 固定问候；普通问题提示使用流式入口 |
 | WS | `/api/stream` | 流式问答 |
 
 WebSocket 请求示例：
 
 ```json
-{"query": "Milvus 如何创建 Collection？", "source_filter": "milvus", "session_id": "..."}
+{"query":"Milvus 如何创建 Collection？","source_filter":"milvus","session_id":"会话 UUID"}
 ```
 
-服务端消息类型：`start -> token* -> end` / `error`。`end` 帧包含 `is_complete`、`processing_time` 和 `citations`（含 `source`、`file_path`、`repo`、`version`、`doc_type`、`url`）。
+消息顺序为 `start → token* → end`，异常为 `error`；专业问答正常结束可带 `citations`。页面移除会话只操作页面内存，不调用删除接口。
 
 ## 项目结构
 
-```
-app.py                     FastAPI 入口（HTTP + WebSocket）
-qa_system.py               集成问答核心：会话历史 + RAG 流式输出
-config.example.ini         配置模板（占位值）
-requirements.txt           Python 依赖
-base/                      配置与日志
-mysql_qa/                  MySQL 连接层（MySQLClient，conversations 表自动创建）
-rag_qa/core/               RAG 主链路与提示词
-rag_qa/models/             本地模型目录（权重不入库，需自行下载，见部署文档）
-rag_qa/classify_data/      查询分类训练数据与脚本（train/val/test 272/58/59 条）
-rag_qa/data/               文档语料（LangChain/Transformers 抓取副本，授权见 NOTICE.md）
-rag_qa/edu_document_loaders/  历史命名的文档加载器（Markdown/Notebook 解析）
-rag_qa/edu_text_spliter/      历史命名的文本切分器（父子块切分）
-eval/                      评测/回归脚本（results/ 原始输出不入库，保留验收汇总）
-static/                    前端静态页面
-docs/                      项目文档
+```text
+app.py / qa_system.py          接口与问答编排
+base/                          配置与日志
+storage/db/                    MySQL 会话持久化
+storage/cache/                 Redis 缓存与 FIFO Lua
+rag_qa/core/                   检索、改写、证据判定与生成
+rag_qa/document_loaders/       PDF、DOCX、PPTX、图片解析
+rag_qa/text_splitters/         文档切分
+rag_qa/classify_data/          查询分类数据与训练脚本
+rag_qa/data/                   文档语料，许可见 NOTICE
+eval/                         回归测试、指标工具与实验脚本
+static/                       无构建步骤的静态页面
+docs/                         架构、部署、技术实现与评测
 ```
 
-模型权重与 Milvus 集合数据不随仓库分发，从零复现环境的步骤见 [部署与故障排查](docs/setup_and_troubleshooting.md)。
+## 文档与测试
 
-## 测试与回归
+- [架构与工作流](docs/architecture_and_workflow.md) · [代码导读](docs/codebase_guide.md)
+- [技术实现](docs/technical_implementation.md) · [部署与配置](docs/setup_and_troubleshooting.md)
+- [测试与评测](docs/testing_and_evaluation.md) · [评测结果](docs/evaluation_results.md)
+- [待完善事项](docs/roadmap.md)
 
-先启动服务（默认 8081），再运行运行期脚本：
-
-```bash
-python eval/test_phase9_cleanup.py
-python eval/verify_runtime_phase8.py
-python eval/verify_runtime_phase7.py
-python eval/test_domain_consistency.py
-python eval/test_phase6.py
-python eval/test_fixes.py
-python eval/test_phase51_regression.py
-```
-
-结果写入 `eval/results/`，可用 `RAG_RESULT_OUT` 指定隔离的输出路径，避免覆盖历史基线。
-
-检索参数（`config.ini` 的 `[retrieval]`）：`retrieval_k = 10`、`candidate_m = 2`、`relevance_threshold = 0.2`、`support_judge = true`、`support_judge_max_chars = 4000`。
-
-## 详细文档
-
-- [项目概览](docs/project_overview.md)
-- [代码与目录导读](docs/codebase_guide.md)
-- [架构与工作流](docs/architecture_and_workflow.md)
-- [核心模块说明](docs/core_modules.md)
-- [部署与故障排查](docs/setup_and_troubleshooting.md)
-- [测试与评测](docs/testing_and_evaluation.md)
+离线测试使用合成夹具和模型桩，不需要运行数据库或付费模型；命令及集成测试条件见测试文档。真实配置、权重、日志、数据库、训练检查点和待核对授权的评测原文均不纳入发布。
 
 ## 已知限制
 
-- 无检索结果时，模型可能给出有限的通用建议，并在回答中说明"依据不足"；此时 `citations` 为 0。运行期脚本接受"拒答/说明无依据"语义，不依赖固定句式；若验收要求严格拒答（不允许任何通用建议），需收紧提示词或无答案门控后再验收。
-- 本项目按技术文档领域配置，`valid_sources` 仅包含 `langchain`、`milvus`、`bge`、`transformers`。
-
-## 交付与安全
-
-- `config.ini` 及其备份、`*.phase6bak`、`logs/`、`_backup_*/` 已加入 `.gitignore`，不得进入交付包。
-- `base/config.py` 不保存真实密码兜底值；密码和 API Key 仅从 `config.ini` 或环境变量读取。
-- 共享或发布前应轮换 `config.ini` 中的 MySQL 密码与 DashScope Key。
+- 无用户认证与会话所有权隔离，适用于个人或可信环境；页面 Markdown HTML 未清理，外部脚本依赖尚未全部固定版本。
+- 同步客户端、共享状态与长读连接尚无多用户并发保证；`/health` 不验证模型和数据库是否就绪。
+- Judge 有误判和异常回退；引用编号合法不代表语义正确。生成截断或异常时，部分回答仍可能写入历史。
+- 最近五轮仅存问答文本，不持久化引用；页面移除会话后，刷新可能重新出现。
+- 图片、文件按钮为占位交互，未实现网页上传入库；完整知识库等价重建和干净环境部署尚未完成验证。
 
 ## License
 
-本项目自研代码采用 [MIT](LICENSE) 授权。仓库内第三方文档语料（LangChain/Transformers 抓取副本）与运行时下载的模型权重遵循各自原始许可证，**不在 MIT 授权范围内**，详见 [NOTICE.md](NOTICE.md)。
+根目录 [MIT](LICENSE) 仅适用于本项目有权授权的原创贡献；第三方源码、语料、模型和依赖保留各自许可，来源及许可边界见 [NOTICE](NOTICE.md)。PyMuPDF 的 AGPL／商业许可路线尚待确定。

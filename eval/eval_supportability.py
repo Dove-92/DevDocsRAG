@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Phase6 Task1：答案可支撑性判定(三分类)真实 API 离线评测。
+"""Task1：答案可支撑性判定(三分类)真实 API 离线评测。
 
 对每个探针问题：只读检索 + 相关性门控 -> 构造上下文 -> 调用 LLM 判定(sufficient/partial/insufficient)。
 - 正例(21)：期望 NOT insufficient(可回答/部分回答)；统计可回答问题误拒率。
 - 负例(主题相关但库缺失 q055-q058 + 域外 q059/neg00-05)：期望 gate 拒绝 或 insufficient(不产生有依据完整回答)。
-不改写任何历史结果。输出：eval/results/phase6_supportability.json
+不改写任何历史结果。输出：eval/results/supportability_evaluation.json
 """
 import os, sys, json, time, io
 
@@ -19,7 +19,7 @@ from rag_qa.core.rag_pipeline import RAGSystem
 import rag_qa.core.rag_pipeline as nrs
 
 EVAL_PATH = os.path.join(SCRIPT_DIR, "devdocs_eval_set_v1.jsonl")
-OUT = os.path.join(SCRIPT_DIR, "results", "phase6_supportability.json")
+OUT = os.path.join(SCRIPT_DIR, "results", "supportability_evaluation.json")
 
 TOPIC_MISSING_IDS = {"q055", "q056", "q057", "q058"}       # 主题相关但库缺失
 OUT_OF_DOMAIN_IDS = {"q059"}                                # 域外
@@ -76,7 +76,7 @@ def main():
     vs.retrieve_top_k("warmup", k=3)  # 预热检索/重排
 
     # 固定为"直接检索"以消除策略选择器(LLM, 非确定性)带来的噪声，保证评测可复现；
-    # 与 Phase5 gate_scores 的直接检索口径一致。管线默认仍为自动策略。
+    # 与 gate_scores 的直接检索口径一致。管线默认仍为自动策略。
     EVAL_STRATEGY = "直接检索"
 
     def judge_one(qid, query, category):

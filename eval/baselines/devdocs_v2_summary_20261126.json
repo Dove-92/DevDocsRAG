@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-26",
+  "kind": "historical_aggregate_only",
+  "reviewer": "Assistant source-based review; not independent human adjudication.",
+  "raw_materials_distributed": false,
+  "limitations": [
+    "Original test split was used for diagnosis; not an untouched holdout.",
+    "Single combined-change comparison, no ablation or significance test.",
+    "Core pass covers required points, not every claim or code execution.",
+    "Incomplete relevance judgments; unknown remains unresolved.",
+    "Raw corpora, question evidence and full model outputs are withheld pending provenance review.",
+    "No new model calls during release preparation."
+  ],
+  "runs": {
+    "before": {
+      "run_id": "devdocs_v2_online_20261126_1148",
+      "dataset_sha256": "4b750d2099b1402f0cfc96156716f3d6c4d8048ea640e7b87d89708c545182f2",
+      "responses_sha256": "3c7c6a205ac58a29216e5f23591d1b1b9af7e7d16c37c6d98d0d6a0b5bd7b9f9",
+      "metrics_file_sha256": "a53fbb5a76d0c173dc4b4ad34a60bf20f6b39b6f02ff2cc62409e2fe3ea0d4cb",
+      "manifest_file_sha256": "a30c205fe4c268e6dcee14cca0ed14a9816a826df22229c3bbf5e2d7f24c227c",
+      "config": {
+        "LLM_MODEL": "deepseek-flash",
+        "DASHSCOPE_BASE_URL": "https://api.deepseek.com",
+        "PARENT_CHUNK_SIZE": 1200,
+        "CHILD_CHUNK_SIZE": 300,
+        "CHUNK_OVERLAP": 50,
+        "RETRIEVAL_K": 10,
+        "CANDIDATE_M": 2,
+        "RELEVANCE_THRESHOLD": 0.2,
+        "SUPPORT_JUDGE": true,
+        "SUPPORT_JUDGE_MAX_CHARS": 4000,
+        "REDIS_CACHE_TTL": 604800
+      },
+      "measurement": "Sequential CLI RAG; model setup and uniform diagnostic retrieval excluded from response latency; no HTTP/WS throttling",
+      "splits": {
+        "all": {
+          "n": 100,
+          "direct_n": 91,
+          "parent_prompt_n": 94,
+          "direct": {
+            "recall_at_5": 0.33241115167273105,
+            "mrr_at_10": 0.48127071341357053,
+            "ndcg_at_10": 0.3680503596093872
+          },
+          "direct_unknown_questions": 19,
+          "core_pass": 74,
+          "core_fail": 25,
+          "core_unknown": 1,
+          "prompt_coverage_final": 0.6631205673758865,
+          "prompt_final_fully_covered": 59,
+          "completeness_known_n": 99,
+          "completeness_mean": 0.7878787878787878,
+          "response": {
+            "n": 100,
+            "mean_ms": 10863.493423000182,
+            "p95_ms": 19195.974000000206
+          }
+        },
+        "dev": {
+          "n": 70,
+          "direct_n": 62,
+          "parent_prompt_n": 65,
+          "direct": {
+            "recall_at_5": 0.36069712889937117,
+            "mrr_at_10": 0.5144009216589862,
+            "ndcg_at_10": 0.3821994996741201
+          },
+          "direct_unknown_questions": 12,
+          "core_pass": 51,
+          "core_fail": 18,
+          "core_unknown": 1,
+          "prompt_coverage_final": 0.658974358974359,
+          "prompt_final_fully_covered": 40,
+          "completeness_known_n": 69,
+          "completeness_mean": 0.782608695652174,
+          "response": {
+            "n": 70,
+            "mean_ms": 11110.121538571535,
+            "p95_ms": 20025.305400000434
+          }
+        },
+        "test": {
+          "n": 30,
+          "direct_n": 29,
+          "parent_prompt_n": 29,
+          "direct": {
+            "recall_at_5": 0.2719376831192247,
+            "mrr_at_10": 0.41044061302681994,
+            "ndcg_at_10": 0.33780047395375135
+          },
+          "direct_unknown_questions": 7,
+          "core_pass": 23,
+          "core_fail": 7,
+          "core_unknown": 0,
+          "prompt_coverage_final": 0.6724137931034483,
+          "prompt_final_fully_covered": 19,
+          "completeness_known_n": 30,
+          "completeness_mean": 0.8,
+          "response": {
+            "n": 30,
+            "mean_ms": 10288.027820000358,
+            "p95_ms": 17056.02330000056
+          }
+        }
+      },
+      "api_calls": 301,
+      "tokens": {
+        "prompt_tokens": 170888,
+        "completion_tokens": 119282,
+        "total_tokens": 290170
+      },
+      "api_errors_count": 0
+    },
+    "after": {
+      "run_id": "devdocs_v2_final_20261126_162923",
+      "dataset_sha256": "4b750d2099b1402f0cfc96156716f3d6c4d8048ea640e7b87d89708c545182f2",
+      "responses_sha256": "e81905d72c65a8c838da753a71e0570dabce8c96fc79967f9454d0f883151336",
+      "metrics_file_sha256": "eff8f86cac6b25be5396c4923b5ef5cdc3578a4eac11ad67cf4cd51e2e71e0eb",
+      "manifest_file_sha256": "95ee5de2331e3892f56ed0c97bf6e5e2f78a04ee45243175ea133e768447e7f6",
+      "config": {
+        "LLM_MODEL": "deepseek-flash",
+        "DASHSCOPE_BASE_URL": "https://api.deepseek.com",
+        "PARENT_CHUNK_SIZE": 1200,
+        "CHILD_CHUNK_SIZE": 300,
+        "CHUNK_OVERLAP": 50,
+        "RETRIEVAL_K": 10,
+        "CANDIDATE_M": 7,
+        "RELEVANCE_THRESHOLD": 0.2,
+        "SUPPORT_JUDGE": true,
+        "SUPPORT_JUDGE_MAX_CHARS": 0,
+        "REDIS_CACHE_TTL": 604800
+      },
+      "measurement": "Sequential CLI RAG; model setup and uniform diagnostic retrieval excluded from response latency; no HTTP/WS throttling",
+      "splits": {
+        "all": {
+          "n": 100,
+          "direct_n": 91,
+          "parent_prompt_n": 94,
+          "direct": {
+            "recall_at_5": 0.31954703166575393,
+            "mrr_at_10": 0.4602084423512995,
+            "ndcg_at_10": 0.35152945461627966
+          },
+          "direct_unknown_questions": 36,
+          "core_pass": 89,
+          "core_fail": 10,
+          "core_unknown": 1,
+          "prompt_coverage_final": 0.9141843971631206,
+          "prompt_final_fully_covered": 83,
+          "completeness_known_n": 99,
+          "completeness_mean": 0.9286195286195286,
+          "response": {
+            "n": 100,
+            "mean_ms": 22265.62318399996,
+            "p95_ms": 50764.43880000079
+          }
+        },
+        "dev": {
+          "n": 70,
+          "direct_n": 62,
+          "parent_prompt_n": 65,
+          "direct": {
+            "recall_at_5": 0.3592890387816036,
+            "mrr_at_10": 0.4969278033794163,
+            "ndcg_at_10": 0.37228425906132506
+          },
+          "direct_unknown_questions": 22,
+          "core_pass": 63,
+          "core_fail": 6,
+          "core_unknown": 1,
+          "prompt_coverage_final": 0.9328205128205128,
+          "prompt_final_fully_covered": 59,
+          "completeness_known_n": 69,
+          "completeness_mean": 0.9367149758454106,
+          "response": {
+            "n": 70,
+            "mean_ms": 21064.08318428574,
+            "p95_ms": 50764.43880000079
+          }
+        },
+        "test": {
+          "n": 30,
+          "direct_n": 29,
+          "parent_prompt_n": 29,
+          "direct": {
+            "recall_at_5": 0.23458136128014423,
+            "mrr_at_10": 0.3817049808429119,
+            "ndcg_at_10": 0.3071571140785964
+          },
+          "direct_unknown_questions": 14,
+          "core_pass": 26,
+          "core_fail": 4,
+          "core_unknown": 0,
+          "prompt_coverage_final": 0.8724137931034482,
+          "prompt_final_fully_covered": 24,
+          "completeness_known_n": 30,
+          "completeness_mean": 0.91,
+          "response": {
+            "n": 30,
+            "mean_ms": 25069.216516666467,
+            "p95_ms": 57376.989200001844
+          }
+        }
+      },
+      "api_calls": 386,
+      "tokens": {
+        "prompt_tokens": 814772,
+        "completion_tokens": 185657,
+        "total_tokens": 1000429
+      },
+      "api_errors_count": 0
+    }
+  }
+}

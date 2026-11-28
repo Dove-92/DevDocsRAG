@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""训练 DevDocsRAG 技术文档领域查询分类器(复用 QueryClassifier，独立目录，不覆盖旧模型)。"""
+"""训练 DevDocsRAG 技术文档查询分类器。"""
 import os, sys, json, time
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))  # 仓库根目录(可移植，不依赖本机绝对路径)

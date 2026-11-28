@@ -10,12 +10,10 @@ from rag_qa.core.prompts import RAGPrompts                  # 导入RAG相关的
 from rag_qa.core.query_classifier import QueryClassifier    # 导入查询分类器 -> 判断用户问题属于通用知识还是专业咨询，意图识别
 from rag_qa.core.strategy_selector import StrategySelector  # 导入策略选择器 -> 专业咨询的情况下用哪种检索策略(例如:直接检索.
 from rag_qa.core.vector_store import VectorStore            # 导入向量数据库对象 ->存储和检索文档向量，
+from rag_qa.core.history_query import rewrite_query
 
-# 说明:此处曾有一段导入期加载 bert-base-chinese 的代码(硬编码本机路径，且 tokenizer/model 在全仓库均未被引用)，
-# 属于历史遗留死代码，会导致其他机器导入本模块即失败，已于公开展示优化时移除。查询分类模型由 QueryClassifier 按需加载。
 from openai import OpenAI
 
-# todo 2.配置项目路径  确保程序能正确导入其它目录的模块.
 current_dir = os.path.dirname(os.path.abspath(__file__))
 rag_qa_path=os.path.dirname(current_dir)
 project_path=os.path.dirname(rag_qa_path)
@@ -29,7 +27,7 @@ conf=Config()
 # 无检索文档时注入的上下文占位说明：避免模型在空上下文下仍输出 [来源n] 引用标记
 _NO_CONTEXT_NOTE = "（本次没有检索到任何知识库文档，上下文为空；请勿输出 [来源n] 引用标记，也不要编造引用来源。）"
 
-# 检索到文档但经可支撑性判定证据不足时注入的占位说明(Phase6)
+# 检索到文档但经可支撑性判定证据不足时注入的占位说明
 _INSUFFICIENT_NOTE = ("（检索到的文档与问题主题相关，但经证据充分性判定：缺少回答该问题所必需的关键信息，证据不足；"
                      "请明确说明「依据不足」，不要编造结论，也不要输出 [来源n] 引用标记。）")
 
@@ -47,9 +45,7 @@ def sanitize_citations(text, n_citations):
         return m.group(0) if 1 <= k <= n_citations else ''
     return _CITE_RE.sub(_repl, text)
 
-# todo 3.定义RAGSystem类 封装RAG系统的完整流程，即:查询分类->策略选择 ->文档检索->答案生成
 class RAGSystem():
-    # todo 3.1初始化方法  创建RAG系统所需的核心组件 ->向量库，大模型，分类器...
     def __init__(self,vector_store,llm):
         """
         函数作用:初始化RAG系统
@@ -71,10 +67,11 @@ class RAGSystem():
         self.strategy_selector=StrategySelector()
         # 6.记录最近一次检索的引用来源(供前端展示 citation)
         self.last_citations=[]
-        # 7.记录最近一次答案可支撑性判定结果(Phase6，供评测/调试)
+        # 7.记录最近一次答案可支撑性判定结果
         self.last_support_verdict=None
-        # 8.记录最近一次最终上下文文档(Phase6，供评测/诊断)
+        # 8.记录最近一次最终上下文文档
         self.last_context_docs=[]
+        self.last_query_rewrite=None
     # 兼容辅助:llm 可能返回字符串(非流式)或生成器(流式)，统一取完整文本，供检索策略内部使用.
     def _llm_text(self,prompt):
         """
@@ -105,7 +102,7 @@ class RAGSystem():
             logger.error(f"直接检索回退失败: {e}")
             return []
 
-    # Phase6: 解析可支撑性判定器返回的 JSON，得到三分类 verdict。
+    # 解析可支撑性判定器返回的 JSON，得到三分类 verdict。
     def _parse_verdict(self,text):
         """
         函数作用:从 LLM 输出中鲁棒地解析支撑性判定结果。
@@ -130,7 +127,7 @@ class RAGSystem():
                     return {'verdict': v, 'reason': 'keyword_fallback', 'missing': ''}
         return {'verdict': 'sufficient', 'reason': 'parse_failed', 'missing': ''}
 
-    # Phase6: 答案可支撑性判定 -> 复用现有 LLM(不引入新模型)，判断上下文是否含足够证据。
+    # 答案可支撑性判定 -> 复用现有 LLM(不引入新模型)，判断上下文是否含足够证据。
     def assess_support(self,query,context):
         """
         函数作用:在相关性门控通过后，用 LLM 判定检索上下文对问题的证据充分性。
@@ -155,7 +152,7 @@ class RAGSystem():
             logger.error(f"可支撑性判定失败，按 sufficient 处理: {e}")
             return {'verdict': 'sufficient', 'reason': f'judge_error:{e}', 'missing': ''}
 
-    # Phase6: 流式安全的引用清理 -> 逐块输出时，仅回退可能构成 [来源n] 的尾部片段，保证跨块引用不被误删。
+    # 流式安全的引用清理 -> 逐块输出时，仅回退可能构成 [来源n] 的尾部片段，保证跨块引用不被误删。
     def _sanitize_stream(self,gen,n_citations):
         """
         函数作用:对 LLM 流式输出做引用清理，移除越界 [来源k]。保留流式特性(仅回退极短的可能引用尾部)。
@@ -186,13 +183,12 @@ class RAGSystem():
         if buf:
             yield sanitize_citations(buf, n_citations)
 
-    # Phase6: 统一收尾 -> 无论 LLM 返回字符串还是生成器，都做引用清理。
+    # 统一收尾 -> 无论 LLM 返回字符串还是生成器，都做引用清理。
     def _finalize_answer(self,answer,n_citations):
         if isinstance(answer, str):
             return sanitize_citations(answer, n_citations)
         return self._sanitize_stream(answer, n_citations)
 
-    # todo 3.2定义私有方法，使用假设文档进行检索(HyDE)->生成假设答案，用假设答案检索相关文档.
     def _retrieve_with_hyde(self,query,source_filter=None):
         """
         函数作用:针对于抽象/开放性查询，先生成假设性答案，再用假设答案检索文档->解决 抽象查询 自接检索关键词 匹配度低 的问题.
@@ -218,7 +214,6 @@ class RAGSystem():
             logger.error(f"HyDE 策略执行失败: {e}")
             return self._fallback_direct(query, source_filter)
 
-    # todo 3.3定义私有方法，使用子查询进行检索 ->将复杂查询拆分为子查询，分别检索后合并结果.
     def _retrieve_with_subqueries(self,query,source_filter=None):
         """
         函数作用:针对于多实体/多方面的复杂查询，拆分为多个简单子查询，分别检索后合并去重解决多维度查询检索不全面的问题.
@@ -232,11 +227,24 @@ class RAGSystem():
         try:
             #   调用大语言模型生成子查询列表
             subqueries_text = self._llm_text(subquery_prompt_template.format(query=query)).strip()
-            subqueries = [q.strip() for q in subqueries_text.split("\n") if q.strip()]
+            subqueries = []
+            for line in subqueries_text.splitlines():
+                line = re.sub(r'^\s*(?:[-*•]\s+|\d+\s*[.)、]\s*)', '', line).strip()
+                line = line.strip('#* \t')
+                if not line or line.startswith('```') or re.fullmatch(
+                        r'(?:子查询|子问题|sub[ -]?queries|queries)(?:列表)?\s*[:：]?',
+                        re.sub(r'[*#`]', '', line).strip(), re.I):
+                    continue
+                if line not in subqueries:
+                    subqueries.append(line)
             logger.info(f"生成的子查询: {subqueries}")
             if not subqueries:
                 logger.warning("未能生成有效的子查询")
                 return self._fallback_direct(query, source_filter)
+
+            # 英文文档的关键词扩展不能替代原问题，保留原查询分支避免丢失已有召回。
+            if query not in subqueries:
+                subqueries.insert(0, query)
 
             #   初始化空列表，用于存储所有子查询的检索结果
             all_docs = []
@@ -253,19 +261,24 @@ class RAGSystem():
 
             #   对所有检索结果进行去重 (基于对象内存地址，如果 Document 内容相同但对象不同则无法去重)
             #   更可靠的去重方式是基于文档内容或 ID
-            unique_docs_dict = {doc.page_content: doc for doc in all_docs}  # 基于内容去重
+            unique_docs_dict = {}
+            for doc in all_docs:
+                unique_docs_dict.setdefault(doc.page_content, doc)
             unique_docs = list(unique_docs_dict.values())
 
+            # 分支顺序不是相关性顺序；统一重排，但不再次截断各分支已经选出的证据。
+            if len(unique_docs) > 1:
+                scores = self.vector_store.reranker.predict([[query, doc.page_content] for doc in unique_docs])
+                unique_docs = [doc for _, doc in sorted(zip(scores, unique_docs),
+                                                        key=lambda item: item[0], reverse=True)]
+
             logger.info(f"所有子查询共检索到 {len(all_docs)} 个文档, 去重后剩 {len(unique_docs)} 个")
-            #   返回去重后的文档，限制数量 (是否需要在此处限制? retrieve_and_merge 末尾会限制)
-            # return unique_docs[: Config.CANDIDATE_M]
-            return unique_docs  # 返回所有唯一文档，让 retrieve_and_merge 处理数量
+            return unique_docs
 
         except Exception as e:
             logger.error(f"子查询策略执行失败: {e}")
             return self._fallback_direct(query, source_filter)
 
-    # todo 3.4定义私有方法，使用回溯问题进行检索 -> 将复杂查询简化为基础问题后再检索.
     def _retrieve_with_backtracking(self,query,source_filter=None):
         logger.info(f"使用回溯问题策略进行检索 (查询: '{query}')")
         #   获取回溯问题生成的 Prompt 模板
@@ -283,7 +296,6 @@ class RAGSystem():
             logger.error(f"回溯问题策略执行失败: {e}")
             return self._fallback_direct(query, source_filter)
 
-    # todo 3.5 核心方法:根据检索策略检索文档，用 合并/筛选最终上下文对象
     def retrieve_and_merge(self,query,source_filter=None,strategy=None):
         """
         函数作用:统一入口:根据指定策略(或白动选择策略)调用对应检索方法，筛选最终用于生成答案的上下文文档.
@@ -298,13 +310,11 @@ class RAGSystem():
         # 2.根据策略调用对应的检索方法. ->获取候选文档列表.
         ranked_sub_chunks=[]
         if strategy == "回溯问题检索":
-            ranked_sub_chunks = self._retrieve_with_backtracking(query)
+            ranked_sub_chunks = self._retrieve_with_backtracking(query, source_filter=source_filter)
         elif strategy == "子查询检索":
-            ranked_sub_chunks = self._retrieve_with_subqueries(query)  # 返回的是唯一文档列表
-            # 注意：子查询返回的是已 rerank 过的父文档或子块列表，后续合并逻辑可能需要调整
-            # 当前实现中，子查询返回的是初步检索（可能已rerank）的块，再进行合并
+            ranked_sub_chunks = self._retrieve_with_subqueries(query, source_filter=source_filter)
         elif strategy == "假设问题检索":
-            ranked_sub_chunks = self._retrieve_with_hyde(query)
+            ranked_sub_chunks = self._retrieve_with_hyde(query, source_filter=source_filter)
         else:  # 默认或“直接检索”
             logger.info(f"使用直接检索策略 (查询: '{query}')")
             ranked_sub_chunks = self.vector_store.hybrid_search_with_rerank(
@@ -312,12 +322,13 @@ class RAGSystem():
             )  # 注意 hybrid_search_with_rerank 返回的是 rerank 后的父文档
 
         logger.info(f"策略 '{strategy}' 检索到 {len(ranked_sub_chunks)} 个候选文档 (可能已是父文档)")
-        # 我觉得这步多余，因为ranked_sub_chunks返回的时候已经截取了前CANDIDATE_M了
-        final_context_docs = ranked_sub_chunks[:conf.CANDIDATE_M]
+        # 多分支已分别按 M 选择并统一重排，不能再用一个 M 截掉后续分支。
+        final_context_docs = (ranked_sub_chunks if strategy == "子查询检索"
+                              else ranked_sub_chunks[:conf.CANDIDATE_M])
         logger.info(f"最终选取 {len(final_context_docs)} 个文档作为上下文")
         return final_context_docs
 
-    # Phase6: 抽出"检索->去重->相关性门控->构造带编号上下文/引用"的公共流程，供生成与评测复用。
+    # 抽出"检索->去重->相关性门控->构造带编号上下文/引用"的公共流程，供生成与评测复用。
     def prepare_context(self,query,source_filter=None,strategy=None):
         """
         函数作用:执行检索并构造最终上下文与引用列表(不含 LLM 生成/可支撑性判定)。
@@ -332,27 +343,27 @@ class RAGSystem():
         context_docs = self.retrieve_and_merge(
             query, source_filter=source_filter, strategy=strategy
         )
-        #   按 file_path 去重(保留首次出现顺序)，避免同一文件的多个父块产生重复 citation
+        #   仅去掉完全相同的正文，保留同文件不同父块及其引用顺序。
         if context_docs:
-            seen_files = set()
+            seen_contents = set()
             unique_docs = []
             for doc in context_docs:
-                fp = doc.metadata.get("file_path", "")
-                if fp and fp in seen_files:
+                if doc.page_content in seen_contents:
                     continue
-                seen_files.add(fp)
+                seen_contents.add(doc.page_content)
                 unique_docs.append(doc)
             context_docs = unique_docs
 
-        #   相关性门控(Phase5): 最高 reranker 分数低于阈值 -> 判定无相关依据，清空上下文
+        #   相关性门控: 最高 reranker 分数低于阈值 -> 判定无相关依据，清空上下文
         if context_docs and conf.RELEVANCE_THRESHOLD > 0:
             try:
                 max_score = self.vector_store.max_relevance_score(query, context_docs)
                 if max_score is not None and max_score < conf.RELEVANCE_THRESHOLD:
-                    logger.info(
-                        f"最高相关性分数 {max_score:.4f} < 阈值 {conf.RELEVANCE_THRESHOLD}，判定无相关依据，清空上下文"
-                    )
-                    context_docs = []
+                    if conf.SUPPORT_JUDGE:
+                        logger.info(f"相关性分数 {max_score:.4f} 偏低，保留证据交由 Support Judge 核查")
+                    else:
+                        logger.info(f"最高相关性分数 {max_score:.4f} < 阈值 {conf.RELEVANCE_THRESHOLD}，清空上下文")
+                        context_docs = []
                 else:
                     logger.info(f"相关性门控通过 (最高分 {max_score:.4f} >= {conf.RELEVANCE_THRESHOLD})")
             except Exception as e:
@@ -386,8 +397,6 @@ class RAGSystem():
         self.last_context_docs = context_docs
         return context, self.last_citations, context_docs
 
-    # 优化2
-    # todo 3.6 定义方法，生成答案
     def generate_answer(self,query,source_filter=None,history=None):
         """
         函数作用:根据查询类型选择直接用LLM或者执行RAG流程，支持流式输出.
@@ -399,30 +408,18 @@ class RAGSystem():
         start_time = time.time()
         logger.info(f"开始处理查询: '{query}', 来源过滤: {source_filter}")
 
-        # 验证历史格式
-        # [{}]
-        if history is not None and not isinstance(history, list):
-            logger.warning(f"无效的历史格式: {type(history)}，忽略历史")
-            history = []
-        elif history:
-            history = history[-5:]  # 限制最多5轮
-            for h in history:
-                if not (isinstance(h, dict) and "question" in h and "answer" in h):
-                    logger.warning(f"无效的历史条目: {h}，忽略历史")
-                    history = []
-                    break
-
-        # 构造历史上下文
-        # TODO 这里构造了上下文
-        history_context = ""
-        if history:
-            history_context = "\n".join(
-                [f"Q: {h['question']}\nA: {h['answer']}" for h in history]
-            )
-            logger.info(f"使用对话历史: {history_context[:100]}...")
+        self.last_query_rewrite = rewrite_query(query, history, self._llm_text)
+        retrieval_query = self.last_query_rewrite["retrieval_query"]
+        history_context = "\n".join(
+            f"Q: {h['question']}\nA: {h['answer']}"
+            for h in self.last_query_rewrite["history"])
+        if retrieval_query != query:
+            history_context += f"\n当前问题的检索消歧结果：{retrieval_query}"
+        logger.info(f"检索问题改写: {query!r} -> {retrieval_query!r} "
+                    f"({self.last_query_rewrite['status']})")
 
         #   判断查询类型
-        query_category = self.query_classifier.predict_category(query)
+        query_category = self.query_classifier.predict_category(retrieval_query)
         logger.info(f"查询分类结果：{query_category} (查询: '{query}')")
 
         #   如果查询属于“通用知识”类别，则直接使用 LLM 回答
@@ -448,14 +445,14 @@ class RAGSystem():
         logger.info("查询为专业咨询，执行 RAG 流程")
         #   检索并构造上下文(含去重与相关性门控)
         context, _citations, context_docs = self.prepare_context(
-            query, source_filter=source_filter
+            retrieval_query, source_filter=source_filter
         )
 
-        #   答案可支撑性判断(Phase6):分数门控通过后，再用 LLM 判断上下文是否真的包含足够证据，
+        #   答案可支撑性判断:分数门控通过后，再用 LLM 判断上下文是否真的包含足够证据，
         #   区分 sufficient(可回答)/partial(部分回答)/insufficient(拒答)。不通过则清空上下文。
         self.last_support_verdict = None
         if context_docs and conf.SUPPORT_JUDGE:
-            verdict = self.assess_support(query, context)
+            verdict = self.assess_support(retrieval_query, context)
             self.last_support_verdict = verdict
             v = verdict.get("verdict")
             if v == "insufficient":
@@ -463,6 +460,7 @@ class RAGSystem():
                 context_docs = []
                 context = _INSUFFICIENT_NOTE
                 self.last_citations = []
+                self.last_context_docs = []
             elif v == "partial":
                 logger.info("可支撑性判定为 partial，要求仅回答有依据部分并说明缺失")
                 context = ("注意：下方检索文档与问题主题相关，但只包含部分信息，可能不足以完整回答。"
@@ -471,7 +469,6 @@ class RAGSystem():
         #   构造 Prompt，调用大语言模型生成答案
 
         # 构造提示
-        # TODO generate阶段，放到了提示词里面，让大模型进行整合
         prompt_input = self.rag_prompt.format(
             context=context,
             history=history_context,
@@ -490,22 +487,3 @@ class RAGSystem():
         logger.info(f"查询处理完成 (耗时: {processing_time:.2f}s, 查询: '{query}')")
         #   统一清理越界引用后返回(引用数=当前有效引用数；insufficient 时已置 0)
         return self._finalize_answer(answer, len(self.last_citations))
-
-
-if __name__=='__main__':
-    # 1.实例化向量数据库.
-    vector_store=VectorStore()
-    # 2.定义大语言模型调用函数
-    llm=StrategySelector().call_dashscope
-    # 3.创建RAGSystem核心类的实例 -> 传入:向量数据库实例，大语言模型调用函数
-    rag_system=RAGSystem(vector_store,llm)
-    # 4.测试生成答案:查询'Milvus 怎么创建 Collection?’->只检索 Milvus 相关文档.
-    # answer =rag_system.generate_answer('Milvus 怎么创建 Collection？', source_filter = 'milvus')
-    # answer =rag_system.generate_answer('LangChain 怎么加载 PDF 文档？', source_filter = 'langchain')
-    answer =rag_system.generate_answer( 'Milvus 怎么创建 Collection？', source_filter = 'milvus')
-    # answer =rag_system.generate_answer('BGE-M3 的 dense 向量维度是多少？', source_filter = 'bge')
-    # 5.打印模型生成的答案 ->实际部署时可改为:返回给前端或者存储，
-    print(answer)
-
-
-

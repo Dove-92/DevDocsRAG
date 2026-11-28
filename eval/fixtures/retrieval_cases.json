@@ -1,0 +1,605 @@
+{
+  "provenance": "Project-authored synthetic logic fixtures. No third-party document text, live scores or model answers. Legacy case IDs/parent IDs are only regression labels; this is not a real evaluation replay or quality dataset.",
+  "records": {
+    "ddv1_006": {
+      "id": "ddv1_006",
+      "question": "Synthetic question ddv1_006",
+      "hybrid_lists": [
+        [
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/same.md",
+              "parent_id": "first_ddv1_006",
+              "parent_content": "Synthetic context opening ddv1_006",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          },
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/same.md",
+              "parent_id": "doc_130_parent_4",
+              "parent_content": "fixture consistency marker -- distinct second context ddv1_006",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          }
+        ]
+      ],
+      "actual_routes": [
+        {
+          "query": "Synthetic question ddv1_006",
+          "parent_keys": [
+            [
+              "milvus",
+              "synthetic/same.md",
+              "first_ddv1_006",
+              "b788b1048b0962d5c9154096ebc12b096b8583dbb7d44902015b8b7b1f9af572"
+            ],
+            [
+              "milvus",
+              "synthetic/same.md",
+              "doc_130_parent_4",
+              "0110737009ff247819f97c14c5837c22c1797012423d965166172efac4c7c4b7"
+            ]
+          ]
+        }
+      ]
+    },
+    "ddv1_030": {
+      "id": "ddv1_030",
+      "question": "Synthetic question ddv1_030",
+      "hybrid_lists": [
+        [
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/same.md",
+              "parent_id": "first_ddv1_030",
+              "parent_content": "Synthetic context opening ddv1_030",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          },
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/same.md",
+              "parent_id": "doc_72_parent_55",
+              "parent_content": "fixture strategy marker -- distinct second context ddv1_030",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          }
+        ]
+      ],
+      "actual_routes": [
+        {
+          "query": "Synthetic question ddv1_030",
+          "parent_keys": [
+            [
+              "milvus",
+              "synthetic/same.md",
+              "first_ddv1_030",
+              "08e6d3dc6ed756a96b588ac0657a300a4b3e585b9b7c879dce32f935f733d03f"
+            ],
+            [
+              "milvus",
+              "synthetic/same.md",
+              "doc_72_parent_55",
+              "56a35c71af1d3969ea3fa7d17b8d3f18c7b2cafeaeab229c67ee4fb4102c8064"
+            ]
+          ]
+        }
+      ]
+    },
+    "ddv1_046": {
+      "id": "ddv1_046",
+      "question": "Synthetic question ddv1_046",
+      "hybrid_lists": [
+        [
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/same.md",
+              "parent_id": "first_ddv1_046",
+              "parent_content": "Synthetic context opening ddv1_046",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          },
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/same.md",
+              "parent_id": "doc_36_parent_0",
+              "parent_content": "fixture language marker -- distinct second context ddv1_046",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          }
+        ]
+      ],
+      "actual_routes": [
+        {
+          "query": "Synthetic question ddv1_046",
+          "parent_keys": [
+            [
+              "milvus",
+              "synthetic/same.md",
+              "first_ddv1_046",
+              "bd190ddc3bd1ebc6b5799f76eb11f9ae1b43f569d32d3befbca1800cb9ec685a"
+            ],
+            [
+              "milvus",
+              "synthetic/same.md",
+              "doc_36_parent_0",
+              "bac1dfd55b18c2c6ce41bc2fa41c793af7f430ab14c58784b3cbae9527590070"
+            ]
+          ]
+        }
+      ]
+    },
+    "ddv1_079": {
+      "id": "ddv1_079",
+      "question": "Synthetic question ddv1_079",
+      "hybrid_lists": [
+        [
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/same.md",
+              "parent_id": "first_ddv1_079",
+              "parent_content": "Synthetic context opening ddv1_079",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          },
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/same.md",
+              "parent_id": "doc_139_parent_11",
+              "parent_content": "fixture quantization marker -- distinct second context ddv1_079",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          }
+        ]
+      ],
+      "actual_routes": [
+        {
+          "query": "Synthetic question ddv1_079",
+          "parent_keys": [
+            [
+              "milvus",
+              "synthetic/same.md",
+              "first_ddv1_079",
+              "bcaaf94019b3ea85c447a02045a023c2770e06ba48190aa5fb238df6aa67f738"
+            ],
+            [
+              "milvus",
+              "synthetic/same.md",
+              "doc_139_parent_11",
+              "e3e8551f06e42fa4262d26da5872c3919f162f637d0cca94cd84ab3de338f7e0"
+            ]
+          ]
+        }
+      ]
+    },
+    "ddv1_060": {
+      "id": "ddv1_060",
+      "question": "Synthetic question ddv1_060",
+      "hybrid_lists": [
+        [
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/branch.md",
+              "parent_id": "earlier_ddv1_060_0",
+              "parent_content": "Synthetic ddv1_060 branch 0 body",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          }
+        ],
+        [
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/branch.md",
+              "parent_id": "earlier_ddv1_060_1",
+              "parent_content": "Synthetic ddv1_060 branch 1 body",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          }
+        ],
+        [
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/branch.md",
+              "parent_id": "doc_89_parent_8",
+              "parent_content": "Synthetic ddv1_060 branch 2 body",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          }
+        ]
+      ],
+      "actual_routes": [
+        {
+          "query": "Synthetic subquery 0",
+          "parent_keys": [
+            [
+              "milvus",
+              "synthetic/branch.md",
+              "earlier_ddv1_060_0",
+              "be052c90c37ff53a76074c98efecb6eac37efbce04549a0909eeaecb6c16761b"
+            ]
+          ]
+        },
+        {
+          "query": "Synthetic subquery 1",
+          "parent_keys": [
+            [
+              "milvus",
+              "synthetic/branch.md",
+              "earlier_ddv1_060_1",
+              "ff1e89621ed5144df4670125d418403584c28d3b14ea99949eb70c1a13897406"
+            ]
+          ]
+        },
+        {
+          "query": "Synthetic subquery 2",
+          "parent_keys": [
+            [
+              "milvus",
+              "synthetic/branch.md",
+              "doc_89_parent_8",
+              "d17275dc103087708bb4c1070ef1d25e04f1c29af2201c70025ccb9718bcd2c7"
+            ]
+          ]
+        }
+      ]
+    },
+    "ddv1_067": {
+      "id": "ddv1_067",
+      "question": "Synthetic question ddv1_067",
+      "hybrid_lists": [
+        [
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/branch.md",
+              "parent_id": "earlier_ddv1_067_0",
+              "parent_content": "Synthetic ddv1_067 branch 0 body",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          }
+        ],
+        [
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/branch.md",
+              "parent_id": "earlier_ddv1_067_1",
+              "parent_content": "Synthetic ddv1_067 branch 1 body",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          }
+        ],
+        [
+          {
+            "entity": {
+              "source": "milvus",
+              "file_path": "synthetic/branch.md",
+              "parent_id": "doc_50_parent_12",
+              "parent_content": "Synthetic ddv1_067 branch 2 body",
+              "repo": "example/fixture",
+              "version": "synthetic",
+              "doc_type": "fixture"
+            }
+          }
+        ]
+      ],
+      "actual_routes": [
+        {
+          "query": "Synthetic subquery 0",
+          "parent_keys": [
+            [
+              "milvus",
+              "synthetic/branch.md",
+              "earlier_ddv1_067_0",
+              "2f4be2e37c04826953d4a99055b29261e5343fcfca4ca4a3a2667f6e569bdf7c"
+            ]
+          ]
+        },
+        {
+          "query": "Synthetic subquery 1",
+          "parent_keys": [
+            [
+              "milvus",
+              "synthetic/branch.md",
+              "earlier_ddv1_067_1",
+              "26312eaa885877e1b493bb35d927b3a11bfd6097e4efe72fbdf4ee4d7dbf3469"
+            ]
+          ]
+        },
+        {
+          "query": "Synthetic subquery 2",
+          "parent_keys": [
+            [
+              "milvus",
+              "synthetic/branch.md",
+              "doc_50_parent_12",
+              "39f207a1b60a42a90250f4058083c146415dc50da080a5230de51c8ed306363e"
+            ]
+          ]
+        }
+      ]
+    },
+    "ddv1_026": {
+      "id": "ddv1_026",
+      "question": "Synthetic question ddv1_026"
+    },
+    "ddv1_032": {
+      "id": "ddv1_032",
+      "question": "Synthetic question ddv1_032"
+    },
+    "ddv1_050": {
+      "id": "ddv1_050",
+      "question": "Synthetic question ddv1_050"
+    }
+  },
+  "rank_cases": [
+    {
+      "id": "ddv1_026",
+      "parents": [
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_026_0",
+          "parent_content": "Synthetic ddv1_026 rank body 0",
+          "score": 1.0
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_026_1",
+          "parent_content": "Synthetic ddv1_026 rank body 1",
+          "score": 0.9
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_026_2",
+          "parent_content": "Synthetic ddv1_026 rank body 2",
+          "score": 0.8
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_026_3",
+          "parent_content": "Synthetic ddv1_026 rank body 3",
+          "score": 0.7
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_026_4",
+          "parent_content": "Synthetic ddv1_026 rank body 4",
+          "score": 0.6
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "doc_203_parent_6",
+          "parent_content": "Synthetic ddv1_026 rank body 5",
+          "score": 0.5
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_026_6",
+          "parent_content": "Synthetic ddv1_026 rank body 6",
+          "score": 0.4
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_026_7",
+          "parent_content": "Synthetic ddv1_026 rank body 7",
+          "score": 0.30000000000000004
+        }
+      ]
+    },
+    {
+      "id": "ddv1_032",
+      "parents": [
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_032_0",
+          "parent_content": "Synthetic ddv1_032 rank body 0",
+          "score": 1.0
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_032_1",
+          "parent_content": "Synthetic ddv1_032 rank body 1",
+          "score": 0.9
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_032_2",
+          "parent_content": "Synthetic ddv1_032 rank body 2",
+          "score": 0.8
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_032_3",
+          "parent_content": "Synthetic ddv1_032 rank body 3",
+          "score": 0.7
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_032_4",
+          "parent_content": "Synthetic ddv1_032 rank body 4",
+          "score": 0.6
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "doc_72_parent_50",
+          "parent_content": "Synthetic ddv1_032 rank body 5",
+          "score": 0.5
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_032_6",
+          "parent_content": "Synthetic ddv1_032 rank body 6",
+          "score": 0.4
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_032_7",
+          "parent_content": "Synthetic ddv1_032 rank body 7",
+          "score": 0.30000000000000004
+        }
+      ]
+    },
+    {
+      "id": "ddv1_050",
+      "parents": [
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_050_0",
+          "parent_content": "Synthetic ddv1_050 rank body 0",
+          "score": 1.0
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_050_1",
+          "parent_content": "Synthetic ddv1_050 rank body 1",
+          "score": 0.9
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_050_2",
+          "parent_content": "Synthetic ddv1_050 rank body 2",
+          "score": 0.8
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_050_3",
+          "parent_content": "Synthetic ddv1_050 rank body 3",
+          "score": 0.7
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_050_4",
+          "parent_content": "Synthetic ddv1_050 rank body 4",
+          "score": 0.6
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_050_5",
+          "parent_content": "Synthetic ddv1_050 rank body 5",
+          "score": 0.5
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "doc_193_parent_3",
+          "parent_content": "Synthetic ddv1_050 rank body 6",
+          "score": 0.4
+        },
+        {
+          "source": "milvus",
+          "file_path": "synthetic/rank.md",
+          "parent_id": "parent_ddv1_050_7",
+          "parent_content": "Synthetic ddv1_050 rank body 7",
+          "score": 0.30000000000000004
+        }
+      ]
+    }
+  ],
+  "metric_sample": {
+    "id": "synthetic_001",
+    "question": "Synthetic scoring question",
+    "category": "基础概念",
+    "split": "dev",
+    "answerable": true,
+    "history": [],
+    "expected_answer": "alpha and beta",
+    "answer_points": [
+      "alpha",
+      "beta"
+    ],
+    "relevant_chunk_ids": [
+      "3197ac240a7f800d26e6ad70a5443759"
+    ],
+    "relevant_doc_ids": [
+      "synthetic_parent"
+    ],
+    "relevant_documents": [
+      {
+        "source": "synthetic",
+        "file_path": "fixture.txt",
+        "parent_id": "synthetic_parent",
+        "parent_sha256": "8c057108342ed02dcd5b9b58ce15dc066a86456d0f71d4947ee15572507c5835"
+      }
+    ],
+    "evidence": [
+      {
+        "chunk_id": "3197ac240a7f800d26e6ad70a5443759",
+        "quote": "synthetic fact alpha",
+        "parent_quote": "fact alpha",
+        "annotation_anchor": "fact alpha",
+        "source": "synthetic",
+        "file_path": "fixture.txt"
+      }
+    ]
+  },
+  "metric_catalog": {
+    "3197ac240a7f800d26e6ad70a5443759": {
+      "id": "3197ac240a7f800d26e6ad70a5443759",
+      "text": "synthetic fact alpha",
+      "source": "synthetic",
+      "file_path": "fixture.txt",
+      "parent_id": "synthetic_parent",
+      "parent_content": "synthetic parent fact alpha and fact beta"
+    }
+  }
+}

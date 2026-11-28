@@ -5,10 +5,8 @@
 from langchain_core.prompts import PromptTemplate
 
 
-# todo 1.定义RAGPrompts 类，用于管理所有 Prompt 模板
 class RAGPrompts:
     # 定义 RAG 提示模板
-    # todo 1.1定义 RAG提示模板->根据上下文生成答案，无上下文则用自身知识，无法回答时返回:客服信息.
     # @staticmethod
     # # @staticmethod->表明是静态方法
     # def rag_prompt():
@@ -41,6 +39,10 @@ class RAGPrompts:
         4. 支持概念解释、代码示例（尽量完整可执行并说明关键步骤）、配置说明、报错排查和技术对比。
         5. 仅参考与当前问题相关的对话历史；无关历史忽略。
         6. 上下文与历史不足以回答时，明确说明「依据不足」，并给出有限、谨慎的通用建议，不要臆测。
+        7. 逐项核对问题要求的事实及对应证据再作答；区分用户输入、模型输出、工具结果等不同阶段，不能把某个阶段的参数当成另一个阶段的开关。
+        8. 区分默认行为、自定义处理器和成功路径示例；成功返回内容的配置不能证明错误反馈的默认内容。不同语言的 API 需分别说明，不能拼接成不存在的调用。
+        9. 每个技术结论的引用必须直接支持该结论的对象、条件和行为；仅同主题或同文件不构成依据，证据未覆盖的要点明确说明缺失。
+        10. 判断默认行为时，必须核对示例的调用配置。自定义函数/Callable 处理器的返回文本不能称为默认错误模板；以“On ... error”列出的输出若缺少前文配置，也不能据此推断默认文本。不能把一个片段的默认开关与另一段配置不明的输出拼接成默认流程；未展示默认文本时，只说明有据的错误反馈与重试机制，不臆测具体措辞或断言没有字段细节。
 
         **上下文**: {context}
         **对话历史**:
@@ -52,7 +54,6 @@ class RAGPrompts:
             input_variables=["context", "history", "question"],
         )
 
-    # todo 1.2定义假设问题生成的Prompt 模板 ->生成查询时的'假设性答案'，用于提升后续的检索精度.
     # 定义假设问题生成的 Prompt 模板
     @staticmethod
     def hyde_prompt():
@@ -67,14 +68,15 @@ class RAGPrompts:
             input_variables=["query"],
         )
 
-    # todo 1.3定义子查询生成的 Prompt 模板 ->将长/复杂查询拆分为多个简单子查询，便于分布检索.
     # 定义子查询生成的 Prompt 模板
     @staticmethod
     def subquery_prompt():
         #   创建并返回 PromptTemplate 对象
         return PromptTemplate(
             template="""
-            将以下技术问题分解为多个更具体、可独立检索的子问题，每行一个，并保留 API/类名/参数名等关键词：
+            将以下技术问题分解为可独立检索的子问题。只覆盖用户实际询问的要点，不扩展到未问的性能、版本或配置。
+            知识库主要是英文技术文档：每行使用简洁的英文技术检索问题，保留产品名、API/类名/参数名及用户限定条件。
+            只输出问题本身，每行一个，不输出标题、序号、解释或答案；单一要点只输出一行。
             查询: {query}
             子查询:
             """,
@@ -82,13 +84,14 @@ class RAGPrompts:
             input_variables=["query"],
         )
 
-    # todo 1.5定义答案可支撑性判定Prompt(Phase6)-> 在相关性门控之后，判定检索到的上下文是否真的
     #   包含足够回答问题的证据。输出严格 JSON，供程序解析为 sufficient/partial/insufficient 三分类。
     @staticmethod
     def support_judge_prompt():
         return PromptTemplate(
             template="""
 你是检索证据充分性判定器。给定【问题】和【检索到的文档片段】，判断这些片段是否包含回答问题所问的关键信息。只依据片段内容判断，不要使用你自己的知识补充。
+逐一核对问题的必需事实、适用对象及条件；用户输入、模型输出、工具结果是不同阶段，默认错误反馈与自定义处理器、成功响应配置也不等价。片段仅支持其他阶段或其他条件时，不能判为 sufficient。
+默认行为需要明确的默认配置或默认行为说明；自定义Callable/函数处理器的返回值，以及缺少前文调用配置的“On ... error”输出，不可当作默认错误文本。区分能确认的恢复机制与不能确认的具体默认措辞。
 
 判定等级（三选一）：
 - sufficient：片段包含回答该问题所需的核心事实/步骤/结论，可以据此完整回答。
@@ -105,7 +108,6 @@ class RAGPrompts:
             input_variables=["query", "context"],
         )
 
-    # todo 1.4定义回溯问题生成的Prompt 模板 ->将复杂/冗长查询简化为简短问题，提升检索关键词集中度。
     # 定义回溯问题生成的 Prompt 模板
     @staticmethod
     def backtracking_prompt():
@@ -119,13 +121,3 @@ class RAGPrompts:
             #   定义输入变量
             input_variables=["query"],
         )
-
-if __name__ == '__main__':
-    rag_prompt = RAGPrompts.rag_prompt()
-    # format主要用于字符串格式化，这里关键字传参
-    result = rag_prompt.format(context="[来源1] Milvus 是一款开源向量数据库，常用于 RAG 场景。", question="Milvus 是什么？")
-    print(result)
-
-    hyde_prompt = RAGPrompts.hyde_prompt()
-    result1 = hyde_prompt.format(query='你认为什么是好人')
-    print(result1)

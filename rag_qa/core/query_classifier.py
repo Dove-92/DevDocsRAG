@@ -20,7 +20,6 @@ if not hasattr(np.dtypes, "VoidDType"):
     np.dtypes.VoidDType = FakeVoidDType
 
 # 导入标准库
-import json
 import os,sys
 
 # 路径配置:解决跨目录模块导入问题 ->定位项目各层级目录.
@@ -37,19 +36,13 @@ from base.logger import logger
 # 导入 Transformers 库         # BERT分词器和序列分类模型
 from transformers import BertTokenizer, BertForSequenceClassification
 
-# Trainer:负责实际执行训练过程(用模型，数据和 TrainingArguments的配置跑训练)->相当于 训练任务的执行者，按照 TrainingArguments(说明书)具体干活
-# TrainingArguments:负责定义训练的各种参数和配置(例如:训练多久，多大批次，保存到哪等...)>相当于 训练任务的说明书，提前写好训练的各种规则
-from transformers import Trainer, TrainingArguments
-# 导入train_test_split
-from sklearn.model_selection import train_test_split
+from transformers import Trainer
 from sklearn.metrics import classification_report, confusion_matrix
 
-# todo 2.定义QueryClassifier类:封装BERT查询分类的完整流程->模型加载，训练，评佔，预测...
 class QueryClassifier:
-    # todo 2.1初始化方法:配置模型路径，加载分词器，选择设备，定义标签映射.
-    def __init__(self,model_path='../models/bert_query_classifier'):
+    def __init__(self,model_path=None):
         # 1.存储模型路径:用于后续加载或保存模型
-        self.model_path = model_path
+        self.model_path = model_path or os.path.join(rag_qa_path, 'models', 'bert_query_classifier_devdocs')
         # 2.加载BERT分词器:将文本转换成模型可以理解的输入.
         # 2.1拼接预训练BERT模型的本地路径
         self.bert_path = os.path.join(rag_qa_path,'models','bert-base-chinese')
@@ -69,7 +62,6 @@ class QueryClassifier:
      分词器	词表在预训练阶段已固定，微调不改变它，直接用预训练的即可
      分类器	微调改变了分类头权重，必须优先加载自己训练好的，才能做正确分类；没有才用预训练 BERT 兜底
      """
-    # todo 2.2加载模型方法 -> 从指定路径加载已训练模型，若不存在则初始化新模型
     def load_model(self):
         """
         函数功能:加载模型，优先从self.model_path加载，不存在则初始化基于 bert-base-chinese的新模型
@@ -89,13 +81,11 @@ class QueryClassifier:
             # 记录初始化模型的日志
             logger.info("初始化新 BERT 模型")
 
-    # todo 2.3 保存模型的方法 -> 将训练好的模型和分词器存储到本地.
     def save_model(self):
         self.model.save_pretrained(self.model_path,safe_serialization=False)
         self.tokenizer.save_pretrained(self.model_path)
         logger.info(f"保存模型至:{self.model_path}")
 
-    # todo 2.4 数据预处理方法 -> 将文本和标签转换为BERT模型所需的输入格式.
     def preprocess_data(self,texts,labels):
         """
         函数功能:对文本进行分词，阶段，填充，将标签转换为:数字.
@@ -113,7 +103,6 @@ class QueryClassifier:
         )
         return encodings, [self.label_map[label] for label in labels]
 
-    # todo 2.5 创建数据集方法:自定义Dataset类，封装:编码 和 标签.
     def create_dataset(self,encodings,labels):
         # 1.定义内部Dataset类,继承子torch.utils.data.Dataset
         class Dataset(torch.utils.data.Dataset):
@@ -134,93 +123,7 @@ class QueryClassifier:
 
         return Dataset(encodings, labels)
 
-    # todo 2.6 训练模型方法 加载数据集，预处理，配置训练参数并训练模型.
-    def train_model(self,data_file="../classify_data/model_generic_5000.json"):
-        """
-        函数功能:训练BERT分类模型，区分查询分类为'通用知识'和‘专业咨询’
-        :param data_file:数据集文件路径.
-        :return:
-        """
-        # 1.检查数据集文件是否存在.
-        if not os.path.exists(data_file):
-            logger.error(f"数据集文件 {data_file} 不存在")
-            raise FileNotFoundError(f"数据集文件 {data_file} 不存在")
 
-        with open(data_file, "r", encoding="utf-8") as f:
-            data = [json.loads(value) for value in f.readlines()]
-
-        # 3.提取文本和标签，分离查询文本利标签
-        texts = [item["query"] for item in data]
-        labels = [item["label"] for item in data]
-
-        # 4.划分训练集和测试集.80%用于训练，20%用于验证。随机种子保证结果可以复现
-        train_texts, val_texts, train_labels, val_labels = train_test_split(
-            texts, labels, test_size=0.2, random_state=42
-        )
-
-        # 5.数据预处理:将文本和标签转换为BERT模型所需的输入格式调用自定义的preprocess_data()预处理数据的方法.
-        train_encodings, train_labels = self.preprocess_data(train_texts, train_labels)
-        val_encodings, val_labels = self.preprocess_data(val_texts, val_labels)
-
-        # 创建数据集
-        train_dataset = self.create_dataset(train_encodings, train_labels)
-        print(f'train_dataset--》{train_dataset[0]}')
-        eval_dataset = self.create_dataset(val_encodings, val_labels)
-
-        # 设置训练参数
-        training_args = TrainingArguments(
-            # 设置模型和检查点保存的目录路径
-            output_dir="./bert_results",
-            # 设置训练的总轮数为3轮
-            num_train_epochs=3,
-            # 设置每个设备（GPU/CPU）上的训练批次大小为8
-            per_device_train_batch_size=8,
-            # 设置每个设备（GPU/CPU）上的评估批次大小为8
-            per_device_eval_batch_size=8,
-            # 设置学习率预热步数为500步，训练初期学习率从0逐渐增加到设定值，逐步提升学习率，避免初始震荡
-            warmup_steps=20,
-            # 设置权重衰减系数为0.01，用于防止过拟合
-            weight_decay=0.01,
-            # 设置日志文件保存的目录路径
-            logging_dir="./bert_logs",
-            # 设置每10个训练步骤记录一次日志
-            logging_steps=10,
-            # 设置评估策略为每个epoch结束后进行评估
-            evaluation_strategy="epoch",
-            # 设置模型保存策略为每个epoch结束后保存
-            save_strategy="epoch",
-            # 设置训练结束后加载最佳模型而非最后一个模型
-            load_best_model_at_end=True,
-            # 设置最多保存1个检查点文件，超出时自动删除旧的
-            save_total_limit=1,
-            # 设置用于判断最佳模型的指标为评估损失
-            metric_for_best_model="eval_loss",
-            # 禁用FP16混合精度训练，使用FP32精度 简化配置，需要GPU支持
-            fp16=False,
-            save_safetensors=False
-        )
-        # 8.初始化 Trainer:封装模型，训练参数，数据集，评估指标计算方法
-        trainer=Trainer(
-            # 传入要训练的模型实例
-            model=self.model,
-            # 传入上面定义的训练参数配置
-            args=training_args,
-            # 传入训练数据集
-            train_dataset=train_dataset,
-            # 传入验证数据集，用于训练过程中评估模型性能
-            eval_dataset=eval_dataset,
-            # 传入计算评估指标的函数，用于在验证集上计算准确率等指标
-            compute_metrics=self.compute_metrics       # 自定义评估指标(准确率)
-        )
-        # 9.训练模型
-        logger.info("开始训练 BERT 模型...")
-        trainer.train()
-        self.save_model()
-
-        # 10.评估模型
-        self.evaluate_model(val_texts, val_labels)
-
-    # todo 2.7计算评估指标方法  计算模型在验证集上的准确率.
     def compute_metrics(self,eval_pred):
         """
         函数功能:计算分类任务的评估指标(准确率)
@@ -232,7 +135,6 @@ class QueryClassifier:
         accuracy = (predictions == labels).mean()
         return {"accuracy": accuracy}
 
-    # todo 2.8 评估模型方法:生成分类报告和混淆矩阵，全面分析模型性能
     def evaluate_model(self,texts,labels):
         """
         函数功能:在给定文本和标签上评估模型，输出分类报告和混淆矩阵.
@@ -269,7 +171,6 @@ class QueryClassifier:
         logger.info("混淆矩阵:")
         logger.info(confusion_matrix(true_labels, pred_labels))
 
-    # todo 2.9预测类别方法 -> 对单个查询文本进行分类预测  -->核心；意图识别，说到底就是分类问题，你要干什么
     def predict_category(self,query):
         """
         函数功能:对单个查询文本进行类别预测  通用知识或者 专业咨询
@@ -300,18 +201,3 @@ class QueryClassifier:
 
         # 根据预测结果返回类别
         return "专业咨询" if prediction == 1 else "通用知识"
-
-
-if __name__ == '__main__':
-    # 1.实例化查询分类器 -> 自动加载模型，若无则初始化新模型.
-    query_classify = QueryClassifier()
-    #
-    # # 2.训练模型
-    # data_file='../classify_data/model_generic_5000.json'
-    # query_classify.train_model(data_file)
-
-    # 3.示例预测:对查询'AI的课程大纲是什么'进行分类
-    result=query_classify.predict_category('AI的课程大纲是什么')
-    print(result)
-
-

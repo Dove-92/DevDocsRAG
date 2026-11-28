@@ -15,9 +15,8 @@ from langchain_community.document_loaders import TextLoader     # 加载纯文�
 from langchain_community.document_loaders.markdown import UnstructuredMarkdownLoader        # 加载(.md)文件的工具，保留标题，列表等结构化信息
 from langchain_text_splitters import MarkdownTextSplitter       # 针对.md文档的文本分割器.
 from datetime import datetime           # 用于记录文档加载/处理时间.
-from rag_qa.edu_text_spliter import ChineseRecursiveTextSplitter        # 适配中文教育文本层级结构
-from rag_qa.edu_text_spliter import AliTextSplitter                     # 阿里中文优化(教育场景专用文本分割器)
-from rag_qa.edu_document_loaders import OCRPDFLoader, OCRDOCLoader, OCRPPTLoader, OCRIMGLoader      # 教育场景专用文档加载器(支持OCR,处理扫描版课件，图片文字等.)
+from rag_qa.text_splitters import ChineseRecursiveTextSplitter        # 中文递归切分
+from rag_qa.document_loaders import PDFLoader, DocxLoader, PresentationLoader, ImageLoader      # 技术文档与图片解析（支持 OCR）
 from base.config import Config
 from base.logger import logger
 
@@ -28,7 +27,6 @@ except ImportError:
     NotebookLoader = None
     logger.warning("NotebookLoader 不可用，.ipynb 将降级为 TextLoader 加载")
 
-# todo 1.定义配置类 获取配置参数.
 # 1.创建配置实例.
 conf = Config()
 # 2.定义支持的文件类型及其对应的加载器字典
@@ -45,18 +43,18 @@ document_loaders = {
     ".ipynb": NotebookLoader if NotebookLoader is not None else TextLoader,
     # Markdown(MDX) 文档，按原格式以文本加载(不做转换)
     ".mdx": TextLoader,
-    # PDF 文件使用 OCRPDFLoader
-    ".pdf": OCRPDFLoader,
-    # Word 文件使用 OCRDOCLoader
-    ".docx": OCRDOCLoader,
-    # PPT 文件使用 OCRPPTLoader
-    ".ppt": OCRPPTLoader,
-    # PPTX 文件使用 OCRPPTLoader
-    ".pptx": OCRPPTLoader,
-    # JPG 文件使用 OCRIMGLoader
-    ".jpg": OCRIMGLoader,
-    # PNG 文件使用 OCRIMGLoader
-    ".png": OCRIMGLoader,
+    # PDF 文件使用 PDFLoader
+    ".pdf": PDFLoader,
+    # Word 文件使用 DocxLoader
+    ".docx": DocxLoader,
+    # PPT 文件使用 PresentationLoader
+    ".ppt": PresentationLoader,
+    # PPTX 文件使用 PresentationLoader
+    ".pptx": PresentationLoader,
+    # JPG 文件使用 ImageLoader
+    ".jpg": ImageLoader,
+    # PNG 文件使用 ImageLoader
+    ".png": ImageLoader,
     # Markdown 文件使用 UnstructuredMarkdownLoader
     ".md": UnstructuredMarkdownLoader
 }
@@ -98,7 +96,6 @@ def _infer_doc_type(file_path: str) -> str:
     return "markdown"
 
 
-# todo 2.核心加载函数模块 -> 从指定目录递归加载所有支持类型文件，添加原数据并返回文档列表。
 def load_document_from_directory(directory_path):
     """
     从指定目录(含子目录)加载所有支持类型的文件，为每个文档添加原数据
@@ -109,7 +106,7 @@ def load_document_from_directory(directory_path):
     documents = []
     # 2.获取支持的文件扩展名结合
     supported_extensions = document_loaders.keys()
-    # 3.从目录名提取‘学科类别'原数据，例如:'ai_data'->提取'ai'作为source
+    # 3.从 <source>_data 目录名提取文档来源
     source = os.path.basename(directory_path).replace('_data', '')
     # 4.递归遍历目标目录及其所有子目录，注意:os.walk()返回 当前目录路径，子目录列表，文件列表.
     for root, _, files in os.walk(directory_path):
@@ -117,11 +114,9 @@ def load_document_from_directory(directory_path):
         for file in files:
             # 5.1构造文件的绝对路径 root+文件名，避免相对路径问题.
             file_path = os.path.join(root, file)
-            # print(f'file path: {file_path}')   # file path: ../data/ai_data\LLM基础知识.pdf
 
             # 5.2提取文件扩展名并转为小写 ->统一格式.
             file_extension = os.path.splitext(file)[1].lower()
-            # print(f'file extension: {file_extension}')      # file extension: .pdf
 
             # 5.3 若文件类型在支持列表中，执行加载逻辑
             if file_extension in supported_extensions:
@@ -137,7 +132,6 @@ def load_document_from_directory(directory_path):
                         loader = loader_class(file_path)
                     # 5.3.3调用加载器的Load()方法，加载文件内容->返回文档列表，单个文件可能拆分成多个Document.
                     loaded_docs = loader.load()
-                    # print(f'加载文件:{loaded_docs}')
 
                     # 5.3.4给每个加载的文档添加元数据 -> 便于后续RAG检索时过滤/溯源.
                     for doc in loaded_docs:
@@ -167,7 +161,6 @@ def load_document_from_directory(directory_path):
                 # 5.4 若文件不再支持列表，记录警告日志.
                 logger.warning(f'不支持的文件类型:{file_path}')
     return documents
-# todo 3.文档处理核心函数 ->加载文档后进行分层切分(父块+子块):返回带元数据的子块列表
 def process_documents(directory_path, parent_chunk_size=conf.PARENT_CHUNK_SIZE,
                      child_chunk_size=conf.CHILD_CHUNK_SIZE,
                      chunk_overlap=conf.CHUNK_OVERLAP):
@@ -183,6 +176,16 @@ def process_documents(directory_path, parent_chunk_size=conf.PARENT_CHUNK_SIZE,
     documents = load_document_from_directory(directory_path)
     # 记录加载的文档总数日志
     logger.info(f"加载的文档数量: {len(documents)}")
+
+    return split_documents(documents, parent_chunk_size, child_chunk_size, chunk_overlap)
+
+
+def split_documents(documents, parent_chunk_size=conf.PARENT_CHUNK_SIZE,
+                    child_chunk_size=conf.CHILD_CHUNK_SIZE,
+                    chunk_overlap=conf.CHUNK_OVERLAP):
+    """复用生产切分规则，允许实验对同一份已加载文档快照切分。"""
+    if not 0 <= chunk_overlap < child_chunk_size <= parent_chunk_size:
+        raise ValueError("需要 0 <= overlap < child_size <= parent_size")
 
     # 初始化父块和子块分词器（通用）
     parent_splitter = ChineseRecursiveTextSplitter(chunk_size=parent_chunk_size, chunk_overlap=chunk_overlap)
@@ -212,8 +215,6 @@ def process_documents(directory_path, parent_chunk_size=conf.PARENT_CHUNK_SIZE,
             parent_id=f"doc_{i}_parent_{j}"
             parent_doc.metadata["parent_id"]=parent_id
             parent_doc.metadata["content"]=parent_doc.page_content      # 存储父块完整内容.
-            # 如下输出格式为:父块:../data/ai_data\LLM基础知识.pdf,索引:9,唯一ID:doc_0_parent_9
-            # print(f'父块: {parent_doc.metadata["file_path"]}, 索引: {j}, 唯一ID: {parent_id}')
             # 5.3 将父块切分成子块 ->小粒度，并于精准匹配.
             sub_chunks=child_splitter_to_use.split_documents([parent_doc])
 
@@ -228,14 +229,3 @@ def process_documents(directory_path, parent_chunk_size=conf.PARENT_CHUNK_SIZE,
     # 7.记录日志.
     logger.info(f"切分完成的子块总数:{len(child_chunks)}")
     return child_chunks
-
-
-if __name__ == '__main__':
-    directory_path = '../data/ai_data'
-    # documents = load_document_from_directory(directory_path)
-    # print(f'加载完成的文档总数:{len(documents)}')
-    # print(f'前1个文档详情:{documents[0] if documents else "未加载到任何文档"}')
-    # 4.调用文档处理函数 加载指定目录并切分文档.
-    chunks=process_documents('../data/ai_data',conf.PARENT_CHUNK_SIZE,conf.CHILD_CHUNK_SIZE,conf.CHUNK_OVERLAP)
-    print(f'切分完成的子块总数:{len(chunks)}')
-    print(f'前1个子块详情:{chunks[0] if chunks else "未切分到任可子块"}')

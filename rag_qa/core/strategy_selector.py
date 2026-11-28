@@ -8,9 +8,7 @@ from base.logger import logger
 # 导入 OpenAI
 from openai import OpenAI
 
-# todo 1.定义StrategySelector类:用于根据用户查询选择最合适的检索增强策略
 class StrategySelector:
-    # todo 1.1初始化方法 -> 创建大模型客户端，加载策略选择的提示模板.
     def __init__(self):
         # 初始化 OpenAI 客户端
         self.client = OpenAI(api_key=Config().DASHSCOPE_API_KEY,
@@ -18,7 +16,6 @@ class StrategySelector:
         # 获取策略选择提示模板
         self.strategy_prompt_template = self._get_strategy_prompt()
 
-    # todo 1.2 调用大模型的API -> 向DashScope发送请求，获取模型返回结果.
     def call_dashscope(self, prompt):
         """
         调用DashScope大模型API，获取模型对输入提示的响应.
@@ -45,7 +42,6 @@ class StrategySelector:
             # 默认返回直接检索
             return "直接检索"
 
-    # todo 1.3 获取策略选择提示模板 -> 定义引导大模型选择策略的固定格式文本，
     def _get_strategy_prompt(self):
 
         #   定义私有方法，获取策略选择 Prompt 模板
@@ -58,13 +54,15 @@ class StrategySelector:
             3. 子查询检索：查询涉及多个方面，需拆分检索。示例："比较 Milvus 的 dense 和 sparse 检索的适用场景与配置。"
             4. 回溯问题检索：查询复杂、需简化为更基础问题。示例："我有海量数据想用 Milvus 做语义检索，要怎么设计索引和参数？"
 
+            知识库主要是英文文档。中文查询若询问具体 API/参数的默认值、取值范围、模型规格、约束或精确调用方式，选择「子查询检索」，以便生成保留技术标识符的英文检索问题；单一要点无需额外拆分。
+            普通概念解释仍可直接检索。不要用假设答案替代需要文档核实的精确技术事实。
+
             根据查询 {query}，直接返回策略名称，例如 "直接检索"。不要输出其他内容。
             """
             ,
             input_variables=["query"],
         )
 
-    # todo 1.4定义方法，选择检索策略选择检索策略的核心方法 整合模板和大模型调用，返回最终策略.
     # 定义方法，选择检索策略
     def select_strategy(self, query):
         """
@@ -76,8 +74,3 @@ class StrategySelector:
         strategy = self.call_dashscope(self.strategy_prompt_template.format(query=query)).strip()
         logger.info(f"为查询 '{query}' 选择的检索策略：{strategy}")
         return strategy
-
-if __name__ == '__main__':
-    ss = StrategySelector()
-    # ss.select_strategy('你好吗')
-    ss.select_strategy('Milvus 怎么创建 Collection？')

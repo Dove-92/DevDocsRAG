@@ -40,15 +40,12 @@ import sys,os
 from .document_processor import *
 
 
-# todo 1.路径配置模块.定位当前脚本，RAG核心目录，项目根目录，确保自定义模块可导入.
 local_path=os.path.dirname(os.path.abspath(__file__))
-# print(f'local_path={local_path}')        # E:\LLM_ubuntu\integrated_qa_system\rag_qa\core
+# local_path is resolved from this module, without a machine-specific path.
 
 rag_qa_path = os.path.dirname(local_path)
-# print(f'rag_qa_path: {rag_qa_path}')
 
 project_root = os.path.dirname(rag_qa_path)
-# print(f'Project root path: {project_root}')
 
 if project_root not in sys.path:
     sys.path.insert(0,project_root)
@@ -56,14 +53,11 @@ if project_root not in sys.path:
 from base.config import Config
 from base.logger import logger
 
-# todo 2.初始化全局配置 实例化配置对象.
 conf=Config()
-# todo 3.定义VectorStore类:封装向量库的核心操作->集合管理，文档入库，混合检索，结果处理.
 class VectorStore:
-    # todo 3.1初始化方法 -> 配置向量库连接，加载模型，初始化客户端.
     def __init__(
             self,
-            collection_name=conf.MILVUS_COLLECTION_NAME,        # Milvus集合名 ->类似于SQL的表名,这里我们叫:edurag_final
+            collection_name=conf.MILVUS_COLLECTION_NAME,        # Milvus 集合名
             host=conf.MILVUS_HOST,                              # Milvus主机地址
             port=conf.MILVUS_PORT,                              # MilVUs端口
             database=conf.MILVUS_DATABASE_NAME                  # MiLVUs数据库名
@@ -98,7 +92,6 @@ class VectorStore:
 
         # 6.获取BGE-M3稠密向量的维度:固定输出1024维稠密向量.
         self.dense_dim=self.embedding_function.dim['dense']
-        # print(f'稠密向量的维度:{self.dense_dim}')    #结果:1024
 
         # 7.初始化MilVUs客户端，建立:MilVUs向量库连接.
         # uri格式:http://主机地址:端口号，db_name 指定要连接的数据库。
@@ -106,7 +99,6 @@ class VectorStore:
 
         # 8.调用'私有'方法 -> 创建新集合(若不存在)或 加载已有集合(若存在)
         self._create_or_load_collection()
-    # todo 3.2私有方法:创建新集合(若不存在)或 加载已有集合(若存在)
     def _create_or_load_collection(self):
         # 1.检查指定集合是否已存在(避免重复创建]
         if not self.client.has_collection(self.collection_name):
@@ -125,7 +117,6 @@ class VectorStore:
             schema.add_field(field_name="parent_id", datatype=DataType.VARCHAR, max_length=100)
             # 添加父块内容字段，VARCHAR 类型，最大长度 65535
             schema.add_field(field_name="parent_content", datatype=DataType.VARCHAR, max_length=65535)
-            # 添加学科类别字段，VARCHAR 类型，最大长度 50
             schema.add_field(field_name="source", datatype=DataType.VARCHAR, max_length=50)
             # 添加时间戳字段，VARCHAR 类型，最大长度 50
             schema.add_field(field_name="timestamp", datatype=DataType.VARCHAR, max_length=50)
@@ -165,7 +156,6 @@ class VectorStore:
             # 记录创建集合的日志
             logger.info(f"集合{self.collection_name}存在,加载成功 ")
 
-    # todo 3.3 定义函数 -> 将文档(子块)转换为 向量并插入MiVus
     def add_documents(self, documents):
         # 1.提取所有文档内容列表
         texts=[doc.page_content for doc in documents]
@@ -174,7 +164,6 @@ class VectorStore:
         # 输入:文本列表(texts)
         # 输出:字典，含'dense'(稠密向量)和'sparse'(稀疏向量)
         embeddings=self.embedding_function(texts)
-        # print(embeddings)
 
         # 3.初始化空列表。
         data= []
@@ -191,20 +180,15 @@ class VectorStore:
             row=embeddings['sparse'][[i]]
             # [[i]]->所以行索引都是0,计算机默认会忽略权重全0的值不打印
             # (0, 12) 0.03355109319090843->索引(行,列)，权重     shape: (1,250002)
-            # print(f'稀疏向量行:{row},shape:{row.shape}')
 
             # 4.2.2获取稀疏向量的非零值索引和 对应的权重.
             indices=row.indices
-            # print(f'非零值的索引列表:{indices}')        # 非零值的索引列表，例如:[10，25，50]
             values=row.data
-            # print(f'非零值的权重列表:{values}')         # 非零值的权重列表，例如:[0.8,0.5,0.3]
 
             # 4.2.3 组装稀疏向量字典，将索引 和 权重配对.
             for idx,value in zip(indices,values):       # ({10:0.8, 25:0.5, 50:0.3...})
                 sparse_vector[idx]=value
-                # print(f'稀疏向量字典:{sparse_vector},稀疏向量字典长度:{len(sparse_vector)}')
                 # 扩展:查看稠密向量及维度.
-                # print(f'稠密向量:{embeddings["dense"][i]},稠密向量维度:{len(embeddings["dense"][i])}')
 
             # 4.3组装单条插入数据 字段要和Schema完全对应.
             data.append({
@@ -236,13 +220,12 @@ class VectorStore:
             logger.info(f'已插入/更新 {len(data)} 条数据到集合 {self.collection_name}')
 
 
-    # todo 3.4定义函数 ->混合检索(稠密+稀疏)+重排序，返回精准父文档.
     def hybrid_search_with_rerank(self,query,k=conf.RETRIEVAL_K,source_filter=None):
         """
         该函数用于执行:混合检索(稠密+稀疏向量)+结果重排序，返回精准父文档
-        :param query: 用户查询文本，例如:'AI学科的课程内容是什么'
+        :param query: 用户技术问题文本
         :param k: 混合检索返回的TopK子块数量
-        :param source_filter: 学科过滤条件，例如:ai，仅检索该学科的文档，默认None不过滤.
+        :param source_filter: 文档来源过滤条件，例如 milvus；默认 None 不过滤。
         :return: 重排序后的Top-K个父文档列表(M是从conf中获取的)
         """
         # 1.使用 BGE-M3 嵌入函数生成查询的嵌入
@@ -262,9 +245,7 @@ class VectorStore:
         for idx,value in zip(indices,values):
             sparse_query_vector[idx]=value
 
-        # 4.构建检索过滤表达式:按学科过滤 若source_filter存在.
         filter_expr=f"source=='{source_filter}'"if source_filter else ""
-        # print(f'filter_expr: {filter_expr}')
 
         # 5.构建稠密向量检索请求:定义稠密向量的检索参数.
         dense_request=AnnSearchRequest(
@@ -272,7 +253,7 @@ class VectorStore:
             anns_field='dense_vector',      # 检索的向量字段
             param={
                 'metric_type':'IP',
-                'param':{'nprobe':10}       # 内积相似度，检索时访问的聚类数(平衡速度和精度)
+                'params':{'nprobe':10}      # SDK 要求 params；param 会使 nprobe 未传到索引。
             },
             limit=k,        # 返回Tok-K结果
             expr=filter_expr    # 应用过滤表达式.
@@ -292,32 +273,28 @@ class VectorStore:
         # 权重逻辑:稠密向量侧重语义相似度，稀疏向量侧重关键词匹配，可根据业务调整
         ranker=WeightedRanker(1.0,0.7)      # 稠密向量权重:1.0，稀疏向量权重:0.7
 
-        # 8.执行混合检索 ->获取稠密和稀疏向量的检索结果.，返回Top-K子块
+        # 8.加权排列两路 Top-K 的并集，候选最多 2*K 个子块。
         results=self.client.hybrid_search(
             collection_name=self.collection_name,       # 目标集合
             reqs=[dense_request,sparse_request],   # 混合检索请求列表(稠密向量，稀疏向量)
             ranker=ranker,                              # 加权排序器
-            limit=k,                                    # 检索Tok-K结果
+            limit=2*k,                                  # 保留两路各Top-K的并集，避免融合截掉单路证据。
             output_fields=['text','parent_id','parent_content','source','file_path','repo','version','language','doc_type','title','section','timestamp']
         )[0]            # 因为就1个查询，所以返回第0个元素
         # 一个结果格式展示
         # {'id': '8e3cb719a4c026c13f5eb7327ed537c2',
         #   'distance': 1.068822979927063, # 与问题的距离
-        #   'entity': {'text': 'b.课程介绍（一段话）：.......}}
         # 列表类型
-        # print(f'results: {results}, 类型: {type(results)}, 数据量: {len(results)}\n\n')
 
         # 9.将检索结果转换为 LangChain Document对象 ->统一格式，便于后续处理.
         sub_chunks=[self._doc_from_hit(hit['entity']) for hit in results]
-        # print(f'子块列表:{sub_chunks},数据量:{len(sub_chunks)}\n\n')   # [Document对象,Document...]
 
         # 10.从子块中提取去重的父文档 ->避免同一父块的多个子块重复返回.
         parent_docs=self._get_unique_parent_docs(sub_chunks)
-        # print(f'(去重后)父文档列表:{parent_docs}，数据量:{len(parent_docs)}\n\n')
 
         # 11.重排序逻辑:父文档数量<2时跳过排序(无需优化)->直接返回.
         if len(parent_docs)<2:
-            # 最终候选数量  CANDIDATE_M->这里是2
+            # 最终父块数量使用当前配置。
             return parent_docs[:conf.CANDIDATE_M]
         # 12.父文档数量 ≥ 2时，执行重排序，提升相关性.
         if parent_docs:
@@ -325,9 +302,8 @@ class VectorStore:
             pairs=[[query,doc.page_content]for doc in parent_docs]
             # 12.2计算相关得分.
             scores = self.reranker.predict(pairs)
-            # print(f'相关得分:{scores}')
             # 12.3 按得分降序排序 ->将得分与父文档配对，按得分从高到低排序.
-            ranked_parent_docs=[doc for _,doc in sorted(zip(scores,parent_docs),reverse=True)]
+            ranked_parent_docs=[doc for _,doc in sorted(zip(scores,parent_docs),key=lambda item:item[0],reverse=True)]
         else:
             # 12.4 若父文档列表为空，返回空列表.
             ranked_parent_docs=[]
@@ -335,7 +311,6 @@ class VectorStore:
         # 13.返回重排序后的父文档列表 ->Top-K个父文档
         return ranked_parent_docs[:conf.CANDIDATE_M]
 
-    # todo 3.4b(新增)带相关性分数的检索 -> 与 hybrid_search_with_rerank 相同流程，
     # 但额外返回每篇父文档的 reranker 相关性分数，供无答案判定/相关性门控使用。
     def hybrid_search_with_rerank_scored(self,query,k=conf.RETRIEVAL_K,source_filter=None):
         """
@@ -356,7 +331,7 @@ class VectorStore:
         # 3.dense + sparse 检索请求
         dense_request=AnnSearchRequest(
             data=[dense_query_vector], anns_field='dense_vector',
-            param={'metric_type':'IP','param':{'nprobe':10}}, limit=k, expr=filter_expr)
+            param={'metric_type':'IP','params':{'nprobe':10}}, limit=k, expr=filter_expr)
         sparse_request=AnnSearchRequest(
             data=[sparse_query_vector], anns_field='sparse_vector',
             param={'metric_type':'IP','params':{}}, limit=k, expr=filter_expr)
@@ -366,7 +341,7 @@ class VectorStore:
         results=self.client.hybrid_search(
             collection_name=self.collection_name,
             reqs=[dense_request,sparse_request],
-            ranker=ranker, limit=k,
+            ranker=ranker, limit=2*k,
             output_fields=['text','parent_id','parent_content','source','file_path','repo','version','language','doc_type','title','section','timestamp']
         )[0]
 
@@ -382,7 +357,6 @@ class VectorStore:
         ranked=sorted(zip(scores,parent_docs),key=lambda x:x[0],reverse=True)
         return [(doc,float(s)) for s,doc in ranked[:conf.CANDIDATE_M]]
 
-    # todo 3.4c(新增)相关性打分方法 -> 计算给定父文档与查询的最高 reranker 分数，供无答案门控使用。
     def max_relevance_score(self,query,docs):
         """
         :param query:用户查询(str)
@@ -395,8 +369,8 @@ class VectorStore:
         scores=self.reranker.predict(pairs)
         return float(max(scores))
 
-    # todo 3.7(新增)只读检索方法: 返回 dense+sparse 混合检索(WeightedRanker 融合)后排序的原始子块, 不重排、不合并父块.
-    def retrieve_top_k(self, query, k=10, source_filter=None):
+    def retrieve_top_k(self, query, k=10, source_filter=None, *, ranker=None,
+                       query_embeddings=None):
         """
         只读检索: 返回 dense+sparse 混合检索(WeightedRanker 融合)后的原始 Top-K 子块。
         :param query: 用户查询文本
@@ -407,7 +381,8 @@ class VectorStore:
                   IP 度量下越大越相关，结果按 distance 降序，rank 从 1 开始。
         """
         # 1.生成查询向量(dense 转 float32 + sparse)
-        query_embeddings = self.embedding_function([query])
+        if query_embeddings is None:
+            query_embeddings = self.embedding_function([query])
         dense_query_vector = np.asarray(query_embeddings['dense'][0], dtype=np.float32)
         sparse_query_vector = {}
         row = query_embeddings['sparse'][[0]]
@@ -420,7 +395,7 @@ class VectorStore:
         # 3.dense + sparse 检索请求(与 hybrid_search_with_rerank 相同)
         dense_request = AnnSearchRequest(
             data=[dense_query_vector], anns_field='dense_vector',
-            param={'metric_type': 'IP', 'param': {'nprobe': 10}},
+            param={'metric_type': 'IP', 'params': {'nprobe': 10}},
             limit=k, expr=filter_expr)
         sparse_request = AnnSearchRequest(
             data=[sparse_query_vector], anns_field='sparse_vector',
@@ -428,7 +403,8 @@ class VectorStore:
             limit=k, expr=filter_expr)
 
         # 4.融合排序(WeightedRanker dense=1.0, sparse=0.7)
-        ranker = WeightedRanker(1.0, 0.7)
+        if ranker is None:
+            ranker = WeightedRanker(1.0, 0.7)
         results = self.client.hybrid_search(
             collection_name=self.collection_name,
             reqs=[dense_request, sparse_request],
@@ -443,6 +419,7 @@ class VectorStore:
         for rank, hit in enumerate(results, start=1):
             entity = hit.get('entity', {})
             out.append({
+                **entity,
                 'rank': rank,
                 'distance': hit.get('distance'),
                 'id': hit.get('id'),
@@ -456,7 +433,6 @@ class VectorStore:
         return out
 
 
-    # todo 3.5定义函数 -> 从子块列表中提取去重的父文档.
     def _get_unique_parent_docs(self,sub_chunks):
         # 初始化集合，用于存储已处理的父块内容（去重）
         parent_contents = set()
@@ -475,7 +451,6 @@ class VectorStore:
         # 返回去重后的父文档列表
         return unique_docs
 
-    # todo 3.6 定义函数 -> 将Milvus结果(hit) 转换为 LangChain Document对象.
     def _doc_from_hit(self,hit):
         # 创建并返回 Document 对象，填充内容和元数据
         return Document(
@@ -494,32 +469,3 @@ class VectorStore:
                 "timestamp": hit.get("timestamp")
             }
         )
-
-
-if __name__ == '__main__':
-    # 1.实例化VectorStore对象 ->自动连接Milvus，创建/加载集合.
-    vector_store = VectorStore()
-
-    # 2.向量入库动作
-    # # 2.1定义遍历，记录:文档目录.
-    # directory_path='../data/ai_data'
-    # # 密集向量dense -> 抓整体语义，避免'关键词不同但是意思相近'的文本被漏掉.这里1024是手动给定的
-    # # COLBERT ->抓词级上下文，解决'同词异义'的匹配问题.
-    # # 稀疏向量Sparse ->抓关键词权重，确保'特定术语'能精准命中.
-    # # embedding_function.dim -> {'dense': 1024, 'colbert_vecs': 1024, 'sparse': 250002}
-    # # print(f'embedding_function.dim -> {vector_store.embedding_function.dim}')
-    # # 2.2获取所有的处理后的文档.
-    # documents=process_documents(directory_path)
-    # # 2.3添加文档到MivUs中.
-    # vector_store.add_documents(documents)
-
-    # 3.混合检索+结果重拍，例如:查询'AI学科的课程内容是什么'，过滤AI学科文档.
-    # query='AI学科的课程内容是什么'
-    query='LLM是什么'
-    results=vector_store.hybrid_search_with_rerank(query,source_filter='ai')
-    # 打印检索将诶过，查看结果数量和 具体内容.
-    print(f'results: {results}\n\n')
-    print(f'results数量:{len(results)}')
-
-
-

@@ -1,146 +1,56 @@
 # 架构与工作流
 
-本文档描述一次问答请求从进入服务到返回答案的完整链路，以及各层的职责边界。
+本文描述当前问答路径，架构图见 [README](../README.md#系统架构)。
 
-## 1. 分层架构
+## HTTP 与流式入口
 
-```text
-┌───────────────────────────────────────────────────────────┐
-│ 前端 static/index.html                                      │
-│   HTTP: /api/query /api/history /api/sources ...           │
-│   WebSocket: /api/stream                                   │
-└───────────────────────────┬───────────────────────────────┘
-                            │
-┌───────────────────────────▼───────────────────────────────┐
-│ app.py (FastAPI)                                           │
-│   - 问候短路 GREETING_PATTERNS                             │
-│   - 会话创建/历史查询/清除                                 │
-│   - WebSocket 流式转发 start/token/end/error              │
-└───────────────────────────┬───────────────────────────────┘
-                            │
-┌───────────────────────────▼───────────────────────────────┐
-│ qa_system.py (IntegratedQASystem)                          │
-│   - 会话历史读写（MySQL conversations，最近 5 轮）         │
-│   - call_dashscope：流式 LLM 调用                          │
-│   - last_citations：最近一次引用                           │
-└───────────────────────────┬───────────────────────────────┘
-                            │
-┌───────────────────────────▼───────────────────────────────┐
-│ rag_qa/core/rag_pipeline.py (RAGSystem)                    │
-│   分类 → 策略选择 → 检索 → 去重 → 相关性门控 → 证据判定   │
-│   → 构造带编号上下文 → 生成 → 引用清理                     │
-└───────┬───────────────────────────────┬───────────────────┘
-        │                               │
-┌───────▼───────────────┐   ┌───────────▼───────────────────┐
-│ QueryClassifier (BERT)│   │ VectorStore (Milvus + BGE)    │
-│ 通用知识 / 专业咨询    │   │ 混合检索 + Reranker + 相关性分 │
-└───────────────────────┘   └───────────────────────────────┘
-```
+app.py 在导入时创建 IntegratedQASystem，会连接 MySQL 并加载本地向量和分类模型。首页和 API 同源。固定问候直接返回预设文本；普通 POST /api/query 返回转流式提示，实际问答使用 /api/stream。
 
-## 2. HTTP 请求流程
+WS 请求携带 query、source_filter、session_id。服务发 start、零到多个 token、end，异常发 error。专业问答正常 end 包含引用列表；问候和部分提前结束分支可能没有 citations。/health 只返回进程级状态，不执行依赖就绪检查。
 
-### 2.1 非流式 `/api/query`
+## 主问答路径
 
-1. `check_greeting` 命中问候 → 直接返回固定文案，`is_streaming=false`。
-2. 非问候问题 → 返回 `is_streaming=true`，提示改用 WebSocket（真正答案走流式）。
+1. 按 session_id 读取 MySQL 最近 5 轮。
+2. 用保守的指代 / 主题规则判断当前问题是否适合缓存。独立问题计算条件与问题哈希并查询 Redis。
+3. 命中时复用完整答案及 citations；未命中、禁用、损坏或 Redis 异常则进入 RAG。
+4. history_query 限制历史长度。对有指代的追问调用现有 LLM 消歧，校验 JSON、长度、技术标识符，失败保留原问题。
+5. 改写后的问题用于分类、策略、检索、精排相关性和 Judge；最终生成仍保留用户原问题。
+6. 通用知识直接调用 LLM；专业咨询进入检索、Judge、带证据生成。
+7. 只有生成正常结束、Judge 明确 sufficient 且引用对应实际证据，才允许写缓存。partial、解析回退、异常放行、截断等不缓存。
+8. 命中或未命中都通过同一保存入口写 MySQL，再发流式结束标记。当前历史保存没有与缓存完全相同的流完整性门控。
 
-### 2.2 会话接口
+## 检索与上下文
 
-- `POST /api/create_session`：返回 UUID `session_id`。
-- `GET /api/history/{session_id}`：从 MySQL 读取最近 5 轮。
-- `DELETE /api/history/{session_id}`：删除该会话全部记录。
+默认父 / 子 / overlap 为 1200 / 300 / 50 字符；不是模型 Token 数。BGE-M3 编码子块为 Dense + learned Sparse。
 
-### 2.3 WebSocket `/api/stream`
-
-客户端发送：
-
-```json
-{"query": "Milvus 如何创建 Collection？", "source_filter": "milvus", "session_id": "..."}
-```
-
-服务端消息序列：
-
-```text
-{"type":"start","session_id":...}
-{"type":"token","token":"...","session_id":...}   # 0..n 次
-{"type":"end","session_id":...,"is_complete":true,"processing_time":...,"citations":[...]}
-```
-
-异常时发送 `{"type":"error","error":"..."}`。
-
-## 3. RAG 主链路（RAGSystem.generate_answer）
-
-```
-query, source_filter, history
-  │
-  ├─ 1. 校验 history（最多 5 轮，格式 {question, answer}），拼成 history_context
-  │
-  ├─ 2. query_classifier.predict_category(query)
-  │        ├─ 通用知识 → rag_prompt(context=_NO_CONTEXT_NOTE) → LLM 流式 → 引用清理(n=0)
-  │        └─ 专业咨询 → 继续
-  │
-  ├─ 3. prepare_context(query, source_filter)
-  │        ├─ strategy_selector.select_strategy(query)（或使用指定策略）
-  │        ├─ retrieve_and_merge → 各策略检索
-  │        ├─ 按 file_path 去重
-  │        ├─ 相关性门控：max_relevance_score < relevance_threshold → 清空上下文
-  │        └─ 构造带 [来源n] 的上下文 + citations 列表
-  │
-  ├─ 4. assess_support(query, context)（support_judge=true 且上下文非空）
-  │        ├─ sufficient  → 正常生成
-  │        ├─ partial     → 追加「仅回答有依据部分」指令
-  │        └─ insufficient→ 清空上下文与引用，改用 _INSUFFICIENT_NOTE
-  │
-  ├─ 5. rag_prompt.format(context, history, question) → llm(prompt) 流式
-  │
-  └─ 6. _finalize_answer：sanitize_citations 移除越界 [来源k]
-```
-
-## 4. 检索策略
-
-`StrategySelector` 让 LLM 在四种策略中选择（返回中文策略名）：
-
-| 策略 | 触发场景 | 实现 |
-| --- | --- | --- |
-| 直接检索 | 意图明确、需检索特定信息 | `hybrid_search_with_rerank(query)` |
-| 假设问题检索（HyDE） | 抽象、开放性查询 | 生成假设答案 → 用假设答案检索 |
-| 子查询检索 | 多实体/多方面复杂查询 | 拆分子问题 → 分别检索 → 按内容去重 |
-| 回溯问题检索 | 复杂查询需简化 | 简化为基础问题后检索 |
-
-任一策略抛异常时调用 `_fallback_direct` 回退到直接检索，保证仍有上下文。
-
-> 注意：当前实现中 `source_filter` 仅在 `直接检索` 分支透传；HyDE / 子查询 / 回溯分支只传 `query`。如需对全部策略生效过滤，可在 `retrieve_and_merge` 中统一传入。
-
-## 5. 混合检索与重排序（VectorStore）
-
-1. BGE-M3 生成查询的 dense(1024) + sparse 向量。
-2. 分别构造 `AnnSearchRequest`（`metric_type=IP`，dense `nprobe=10`）。
-3. `WeightedRanker(1.0, 0.7)` 融合 dense 与 sparse 结果。
-4. 命中子块 → `_get_unique_parent_docs` 按父块内容去重。
-5. 候选父文档 ≥ 2 时用 BGE-Reranker 打分降序排序，取 `CANDIDATE_M` 篇。
-6. 相关性打分由 `max_relevance_score` 提供，供门控使用。
-
-## 6. 引用与清理
-
-- 上下文以 `[来源i] file_path\n内容` 编号拼接，要求模型用 `[来源n]` 标注。
-- `citations` 元素：`source`、`file_path`、`repo`、`version`、`doc_type`、`url`（`https://github.com/{repo}`）。
-- `sanitize_citations(text, n)`：删除 `k<1` 或 `k>n` 的显式引用；`n=0` 时清除全部。
-- 流式场景用 `_sanitize_stream`：仅回退可能构成「未闭合引用标记」的尾部，避免跨 chunk 误删。
-
-## 7. 失败与降级策略
-
-| 场景 | 行为 |
+| 阶段 | 实现 |
 | --- | --- |
-| 检索策略异常 | 回退直接检索 |
-| 直接检索回退失败 | 返回空列表 → 空上下文 |
-| 相关性分数低于阈值 | 清空上下文，走「依据不足」 |
-| 可支撑性判定失败 | fail-open，按 `sufficient` 处理 |
-| 判定为 insufficient | 清空上下文与引用 |
-| LLM 调用异常 | 返回错误提示文本，不中断服务 |
-| 无检索结果 | 注入 `_NO_CONTEXT_NOTE`，禁止输出引用标记 |
+| 每路召回 | Dense IP 和 Sparse IP 各 K=10，按来源过滤 |
+| 主问答融合 | WeightedRanker 1.0 / 0.7，最多返回 2K=20 子块 |
+| 父块恢复 | 使用命中子块保存的 parent_content，按正文合并重复 |
+| 精排 | 本地 bge-reranker-large，按问题与父块成对评分 |
+| 单分支选择 | candidate_m 默认 7 |
+| 子查询 | 保留原问题分支；解析英文扩展，各分支选父块，再按完整问题统一精排 |
+| 最终组装 | 子查询并集不再用全局 M 二次截断；只去掉完全相同正文 |
+| 引用 | 实际保留正文依次编号；同文件的不同父块可有不同编号 |
 
-## 8. 数据与状态
+retrieve_top_k 是独立诊断入口，仍返回 K 个融合子块，不恢复父块和精排。它的统一原问题指标不能代替实际多分支结果。
 
-- MySQL `conversations(id, session_id, question, answer, timestamp)`，`session_id` 建索引；每次写入后仅保留最近 5 轮。
-- Milvus 集合 `devdocs_final`（约 32,854 条），字段含 `dense_vector`、`sparse_vector` 及溯源字段。
-- `RAGSystem` 每次调用后更新 `last_citations`、`last_support_verdict`、`last_context_docs`，供接口与评测复用。
+## 门控与生成
+
+Judge 启用时，低于 relevance_threshold 的父块也保留交 Judge 核查；关闭 Judge 才使用该低分阈值清空上下文。默认 support_judge_max_chars=0，表示 Judge 查看全部选中上下文。
+
+- sufficient：保留证据生成。
+- partial：保留证据，要求只答有依据部分并说明缺失。
+- insufficient：清空实际上下文文档和 citations，说明依据不足。
+- 判定解析失败或调用异常：当前实现有 sufficient 兜底；这不证明证据充分，缓存会排除这些回退原因。
+
+生成中清理无效显式“来源”编号，不验证每个技术断言的语义正确性。无上下文不等于硬拒答，模型仍可能提供有限通用建议。
+
+## 存储与并发边界
+
+独立写连接持有数据库命名锁，在同一事务里插入、按 timestamp DESC / id DESC 保留全表最新 600 条、提交并释放锁。此限制作用于统一保存入口，不是数据库触发器；外部 SQL 绕过入口后，直到下次正常写入才应用限制。
+
+前端最多 10 条不等于后端最多 10 个会话。空会话只在页面内存；移除不调用 DELETE，不补入其他历史条目，刷新重新取后端列表。
+
+当前使用同步客户端、进程内共享对象和长期读连接。独立写连接的测试不能证明整个服务可多用户并发运行。认证、请求隔离及并发边界见 [路线图](roadmap.md)。

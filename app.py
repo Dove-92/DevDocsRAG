@@ -2,7 +2,6 @@
     该脚本用于:基于FastAPI搭建智能问答系统Web服务，提供Htt接口，WebSocket流式问答，静态资源服务，会话历史管理，跨域配置
                 健康探针等完整Web能力，底层对接集成 RAG+ MySQL的问答核心系统
 """
-# todo 0 导包
 # 导入 FastAPI 相关模块，用于构建 API 和 WebSocket->构建Http接口，WebSocket长连接，异常抛出，请求参数依赖注入...
 from fastapi import FastAPI, WebSocket, HTTPException, Query, Depends
 # 导入 FastAPI 响应类型，用于流式响应和文件服务->流式字节输出，返回本地静态文件.
@@ -32,7 +31,6 @@ import re
 # 导入优化后的问答系统
 from qa_system import IntegratedQASystem
 
-# todo 1.FastAPI应用实例初始化和 全局中间件配置.
 # 1.创建FastAPI应用实例，设置接口文档标题，接口整体业务描述，自动生成Swagger在线文档
 app = FastAPI(title="DevDocsRAG",description="面向开发者的技术文档智能问答系统(LangChain/Milvus/BGE/Transformers)")
 # 2.全局注入C0RS跨域中间件，配置前后端跨域访问规则.->后续生产环境要做限制的
@@ -48,7 +46,6 @@ os.makedirs('static',exist_ok=True)
 # 4.全局实例化问答核心系统
 qa_system = IntegratedQASystem()
 
-# todo 2.全局固定问候语 正则规则配置
 # 定义日常问候用语模式和回复
 GREETING_PATTERNS = [
     {
@@ -69,15 +66,12 @@ GREETING_PATTERNS = [
     }
 ]
 
-# todo 3.Pydantic请求/响应数据模型定义
-# todo 3.1非流式查询接口入参结构体  接收Post请求Json参数
 # 定义查询请求模型
 class QueryRequest(BaseModel):
     query:str                                  # 查询内容，必填
     source_filter:Optional[str]=None           # 技术来源过滤(langchain/milvus/bge/transformers)，可选
     session_id:Optional[str]=None              # 会话ID，可选
 
-# todo 3.2非流式查询接口标准返回结构体  统一接口出参格式.
 # 定义查询响应模型
 class QueryResponse(BaseModel):
     answer: str                     # 答案内容->问答最终回复内容.
@@ -85,43 +79,41 @@ class QueryResponse(BaseModel):
     session_id: str                 # 会话 ID->用于上下文历史关联
     processing_time: float          # 处理时间->本次问答完整处理耗时，单位:秒
 
-# todo 4.静态资源挂载与页面路由配置.
-# todo 4.1将本地static目录挂载至服务器根路径
 app.mount('/static', StaticFiles(directory='static'), name='static')
 
-# todo 4.2根路径 GET接口，访问首页HTML页面
 @app.get("/")           # 这个/的意思是:http://ip地址:端口号/
 # async->设置为异步，效率更好
 async def read_root():
     # 返回static目录下的首页html文件 ->实现域名根路径直接打开前端页面
     return FileResponse('./static/index.html')
 
-# todo 5.Http RestFul业务接口定义.
 # 创建新会话接口
-# TODO 类似于java中的@PostMapping
 @app.post("/api/create_session")
 async def create_session():
     session_id = str(uuid.uuid4())  # 生成唯一会话 ID
     return {"session_id": session_id}  # 返回会话 ID
 
 
-# todo  5.2 查询历史消息接口
-# TODO restful api 规范 。比如某厂规范：internal-api.xxxx.com/{业务线: driver/passanger}/{二级:运营、打车}/xxxx
-# TODO 对外的api(openapi) :  /api/v1/edu-rag/history/{session_id}
+@app.get("/api/sessions")
+async def list_sessions():
+    try:
+        return {"sessions": qa_system.list_sessions()}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取会话列表失败: {str(e)}")
+
+
 @app.get("/api/history/{session_id}")
 async def get_history(session_id: str):
     try:
         # 获取指定会话的历史记录
         history = qa_system.get_session_history(session_id)
         # 返回会话 ID 和历史记录
-        # TODO 规范操作：{"data": {"session_id": session_id, "history": history} ,"errno":0,"errmsg":报错信息, "log_id":日志编号}
         return {"session_id": session_id, "history": history}
     except Exception as e:
         # 抛出 HTTP 异常，包含错误信息
         raise HTTPException(status_code=500, detail=f"获取历史记录失败: {str(e)}")
 
 
-# @ todo 5.3 清除历史消息接口 -> 根据会话ID清空历史对话接口.
 @app.delete("/api/history/{session_id}")
 async def clear_history(session_id: str):
     # 清除指定会话的历史记录
@@ -134,7 +126,6 @@ async def clear_history(session_id: str):
         raise HTTPException(status_code=500, detail="清除历史记录失败")
 
 
-# todo 6. 公共工具函数 -> 检测用户输入是否为问候短句, 匹配则返回预设回顾 -: 检查是否为日常问候用语并返回模板回复
 def check_greeting(query: str) -> Optional[str]:
     query_text = query.strip()  # 去除首尾空格
     for pattern_info in GREETING_PATTERNS:
@@ -144,7 +135,6 @@ def check_greeting(query: str) -> Optional[str]:
     return None  # 无匹配返回 None
 
 
-# todo 7. 同步非主流式问答POST接口, 一次性返回完整回复答案, 不支持分段流式输出.
 # 非流式查询接口
 @app.post("/api/query")
 async def query(request: QueryRequest):
@@ -172,7 +162,6 @@ async def query(request: QueryRequest):
 
 # 流式查询 WebSocket 接口
 # WebSocket长连接流式问答接口, 逐Token分段推送答案, 实现: 打字机流失效果.
-# todo 8. 这里用的还是fastapi框架，但是这里接受的对象不会转成我们定义的结构体。 使用的是WebSocket
 @app.websocket("/api/stream")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()  # 接受 WebSocket 连接
@@ -264,9 +253,6 @@ async def websocket_endpoint(websocket: WebSocket):
             # 记录关闭连接时的错误
             print(f"Error closing WebSocket: {str(e)}")
 
-# todo 9. 健康检查接口 -> 运维监控接口(了解即可)
-# TODO k8s: 管理和部署容器， 基于docker(其他虚拟化框架)一个管理工具
-# TODO 探针机制(去调用接口知道当前的服务它的状态)： 就绪探针(探测是不是启动)、 存活探针(是不是正常服务)
 @app.get("/health")
 async def health_check():
     # 返回健康状态标记, k8s调用该接口返回200则判断服务正常运行.
@@ -280,14 +266,11 @@ async def get_sources():
 
 # 主程序入口
 if __name__ == "__main__":
-    # springboot = springcore + spirngmvc + tomcat
-    # fastapi = springmvc (url -> 方法调用)
-    # uvicorn = tomcat (服务容器，负责处理多线程、高并发等)
 
     import uvicorn      # uvicorn库 -> 异步web服务容器, 用于启动FastAPI应用.
     import os
 
-    # 从环境变量获取主机和端口，默认值为 0.0.0.0:8080
+    # 从环境变量获取主机和端口，默认值为 0.0.0.0:8081
     host = os.getenv('HOST', '0.0.0.0')
     port = int(os.getenv('PORT', 8081))
 

@@ -450,6 +450,30 @@
             transform: translateX(5px); /* 右移 */
         }
 
+        .history-item.active {
+            border-left: 3px solid var(--primary-color);
+        }
+
+        .session-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .session-row .history-item {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .session-delete {
+            border: 1px solid var(--border-color);
+            background: var(--bg-color);
+            color: var(--danger-color);
+            cursor: pointer;
+            padding: 4px 8px;
+            border-radius: 4px;
+        }
+
         .history-question {
             font-weight: bold; /* 粗体 */
             white-space: nowrap; /* 不换行 */
@@ -529,13 +553,20 @@
         @media (max-width: 768px) {
             .chat-container {
                 flex-direction: column; /* 垂直排列 */
+                height: auto;
             }
 
             .sidebar {
                 width: 100%; /* 宽度100% */
                 border-right: none; /* 无边框 */
                 border-bottom: 1px solid var(--border-color); /* 下边框 */
-                max-height: 200px; /* 最大高度 */
+                max-height: 45vh;
+                flex-shrink: 0;
+            }
+
+            .main-content {
+                height: 420px;
+                flex: 0 0 420px;
             }
 
             .message-content {
@@ -591,9 +622,10 @@
                         <i class="fas fa-plus"></i> 新会话
                     </button>
                     <button class="clear-history-btn" id="clearHistoryBtn">
-                        <i class="fas fa-trash"></i> 清除历史
+                        <i class="fas fa-trash"></i> 移除当前会话
                     </button>
                 </div>
+                <p id="sessionLimitMessage" role="alert" hidden>历史会话最多展示10个，请先删除部分历史会话后再新建。删除仅移除当前页面列表，不会删除数据库记录。</p>
                 <div class="history-title">
                     <i class="fas fa-history"></i> 历史会话
                 </div>
@@ -661,6 +693,9 @@
     <script>
         // 全局变量
         let currentSessionId = null; // 当前会话 ID
+        let sessions = []; // 会话摘要与当前会话的问答内容分别管理
+        let isSessionLoading = false;
+        const MAX_SESSIONS = 10;
         let isResponseInProgress = false; // 是否正在处理响应
         let socket = null; // WebSocket 连接
         let isDarkMode = false; // 是否深色模式
@@ -672,6 +707,7 @@
         const sourceFilter = document.getElementById('sourceFilter'); // 技术来源过滤器
         const historyList = document.getElementById('historyList'); // 历史列表
         const sessionInfo = document.getElementById('sessionInfo'); // 会话信息
+        const sessionLimitMessage = document.getElementById('sessionLimitMessage');
         const newSessionBtn = document.getElementById('newSessionBtn'); // 新会话按钮
         const clearHistoryBtn = document.getElementById('clearHistoryBtn'); // 清除历史按钮
         const loadingOverlay = document.getElementById('loadingOverlay'); // 加载遮罩
@@ -700,8 +736,15 @@
             isDarkMode = localStorage.getItem('darkMode') === 'true';
             updateTheme();
 
-            // 创建新会话
-            await createNewSession();
+            // 清除旧版会话索引；会话移除只对本次页面有效。
+            localStorage.removeItem('devdocsrag.sessions');
+            localStorage.removeItem('devdocsrag.activeSession');
+            await loadHistory(true);
+            if (sessions.length) {
+                await selectSession(sessions[0].session_id);
+            } else {
+                await createNewSession();
+            }
 
             // 加载技术来源
             await loadSources();
@@ -764,15 +807,22 @@
                 const answer = item.querySelector('.history-answer').textContent.toLowerCase();
 
                 if (question.includes(searchTerm) || answer.includes(searchTerm)) {
-                    item.style.display = 'block';
+                    item.parentElement.style.display = 'flex';
                 } else {
-                    item.style.display = 'none';
+                    item.parentElement.style.display = 'none';
                 }
             });
         }
 
         // 创建新会话
         async function createNewSession() {
+            if (isResponseInProgress || isSessionLoading) return;
+            if (sessions.length >= MAX_SESSIONS) {
+                sessionLimitMessage.hidden = false;
+                return;
+            }
+            sessionLimitMessage.hidden = true;
+            isSessionLoading = true;
             showLoading();
             try {
                 const response = await fetch(`${API_BASE_URL}/api/create_session`, {
@@ -785,6 +835,8 @@
 
                 const data = await response.json();
                 currentSessionId = data.session_id; // 更新当前会话 ID
+                sessions.unshift({session_id: currentSessionId, rounds: 0});
+                searchBox.value = '';
 
                 // 更新会话信息
                 sessionInfo.textContent = `会话ID: ${currentSessionId.slice(0, 8)}...`;
@@ -799,6 +851,7 @@
                 console.error('创建会话错误:', error);
                 alert('创建会话失败，请刷新页面重试');
             } finally {
+                isSessionLoading = false;
                 hideLoading();
             }
         }
@@ -830,94 +883,105 @@
             }
         }
 
-        // 加载历史消息（支持多轮 QA）
-        async function loadHistory() {
-            if (!currentSessionId) return;
+        function renderSessions() {
+            historyList.replaceChildren();
+            sessions.forEach(session => {
+                const row = document.createElement('div');
+                row.className = 'session-row';
+                const item = document.createElement('div');
+                item.className = 'history-item';
+                item.classList.toggle('active', session.session_id === currentSessionId);
+                item.dataset.sessionId = session.session_id;
+                item.setAttribute('role', 'button');
+                item.setAttribute('aria-current', String(session.session_id === currentSessionId));
+                item.tabIndex = 0;
+                const title = document.createElement('div');
+                title.className = 'history-question';
+                title.textContent = `会话 ${session.session_id.slice(0, 8)}...`;
+                const detail = document.createElement('div');
+                detail.className = 'history-answer';
+                detail.textContent = `共 ${session.rounds} 轮对话`;
+                item.append(title, detail);
+                item.addEventListener('click', () => selectSession(session.session_id));
+                item.addEventListener('keydown', event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        selectSession(session.session_id);
+                    }
+                });
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'session-delete';
+                remove.textContent = '删除';
+                remove.setAttribute('aria-label', `删除会话 ${session.session_id.slice(0, 8)}`);
+                remove.addEventListener('click', () => removeSession(session.session_id));
+                row.append(item, remove);
+                historyList.appendChild(row);
+            });
+            searchHistory();
+        }
 
+        // 仅页面初始化选取前10个；后续只更新现有条目，删除后不补位。
+        async function loadHistory(initial = false) {
             try {
-                const response = await fetch(`${API_BASE_URL}/api/history/${currentSessionId}`);
+                const response = await fetch(`${API_BASE_URL}/api/sessions`);
 
                 if (!response.ok) {
-                    throw new Error('获取历史记录失败');
+                    throw new Error('获取会话列表失败');
                 }
 
                 const data = await response.json();
-
-                // 清空历史列表
-                historyList.innerHTML = '';
-
-                // 将历史记录按会话分组
-                const sessionItem = document.createElement('div');
-                sessionItem.className = 'history-item';
-                sessionItem.innerHTML = `
-                    <div class="history-question">会话 ${currentSessionId.slice(0, 8)}...</div>
-                    <div class="history-answer">共 ${data.history.length} 轮对话</div>
-                `;
-
-                // 点击历史记录项显示整个会话
-                sessionItem.addEventListener('click', () => {
-                    // 清空现有聊天记录
-                    clearChatHistory();
-
-                    // 添加整个会话的 QA 对
-                    data.history.forEach(item => {
-                        addMessage('user', item.question); // 添加用户问题
-                        addMessage('system', item.answer); // 添加系统回答
-                    });
-
-                    // 滚动到底部
-                    scrollToBottom();
-                });
-
-                historyList.appendChild(sessionItem);
-
+                const remote = new Map(data.sessions.map(s => [s.session_id, s]));
+                sessions = initial ? data.sessions.slice(0, MAX_SESSIONS)
+                    : sessions.map(s => remote.get(s.session_id) || s);
             } catch (error) {
-                console.error('加载历史记录错误:', error);
+                console.error('加载会话列表错误:', error);
+            }
+            renderSessions();
+        }
+
+        async function selectSession(sessionId) {
+            if (isResponseInProgress || isSessionLoading) return;
+            isSessionLoading = true;
+            showLoading();
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/history/${encodeURIComponent(sessionId)}`);
+                if (!response.ok) throw new Error('获取会话内容失败');
+                const data = await response.json();
+                currentSessionId = sessionId;
+                sessionInfo.textContent = `会话ID: ${sessionId.slice(0, 8)}...`;
+                clearChatHistory();
+                data.history.forEach(item => {
+                    addMessage('user', item.question);
+                    addMessage('system', item.answer);
+                });
+                renderSessions();
+                scrollToBottom();
+            } catch (error) {
+                console.error('切换会话错误:', error);
+                alert('加载会话失败，请重试');
+            } finally {
+                isSessionLoading = false;
+                hideLoading();
             }
         }
 
-        // 清除历史记录
-        async function clearHistory() {
-            if (!currentSessionId) return;
+        function clearHistory() {
+            return removeSession(currentSessionId);
+        }
 
-            if (!confirm('确定要清除所有历史记录吗？')) {
-                return;
-            }
-
-            showLoading();
-            try {
-                const response = await fetch(`${API_BASE_URL}/api/history/${currentSessionId}`, {
-                    method: 'DELETE'
-                });
-
-                if (!response.ok) {
-                    throw new Error('清除历史记录失败');
-                }
-
-                // 清空历史列表
-                historyList.innerHTML = '';
-
-                // 清空聊天历史
+        async function removeSession(sessionId) {
+            if (!sessionId || isSessionLoading) return;
+            sessions = sessions.filter(s => s.session_id !== sessionId);
+            sessionLimitMessage.hidden = true;
+            if (currentSessionId === sessionId) {
+                currentSessionId = null;
                 clearChatHistory();
-
-                // 添加欢迎消息
-                chatHistory.innerHTML = `
-                    <div class="message system-message">
-                        <div class="message-header">
-                            <div class="avatar">智</div>
-                            <span>DevDocsRAG</span>
-                        </div>
-                        <div class="message-content">
-                            历史记录已清除，可以继续提问技术文档相关问题。
-                        </div>
-                    </div>
-                `;
-
-            } catch (error) {
-                console.error('清除历史记录错误:', error);
-                alert('清除历史记录失败');
-            } finally {
-                hideLoading();
+                sessionInfo.textContent = '请选择历史会话或新建会话';
+                renderSessions();
+                if (sessions.length && !isResponseInProgress) await selectSession(sessions[0].session_id);
+            } else {
+                renderSessions();
             }
         }
 
@@ -951,7 +1015,8 @@
             const query = chatInput.value.trim();
             const filter = sourceFilter.value;
 
-            if (!query || isResponseInProgress) return;
+            if (!query || isResponseInProgress || isSessionLoading || !currentSessionId) return;
+            const requestSessionId = currentSessionId;
 
             // 重置输入框
             chatInput.value = '';
@@ -962,6 +1027,8 @@
 
             // 设置正在响应标志
             isResponseInProgress = true;
+            newSessionBtn.disabled = true;
+            clearHistoryBtn.disabled = true;
 
             // 添加正在输入指示器
             const typingIndicator = document.createElement('div');
@@ -982,7 +1049,7 @@
                     body: JSON.stringify({
                         query: query,
                         source_filter: filter,
-                        session_id: currentSessionId
+                        session_id: requestSessionId
                     })
                 });
 
@@ -991,6 +1058,9 @@
                 }
 
                 const data = await response.json();
+
+                // 当前条目在请求途中被移除时，不再把响应挂到其他会话窗口。
+                if (currentSessionId !== requestSessionId) return;
 
                 // 移除输入指示器
                 if (typingIndicator.parentNode) {
@@ -1019,7 +1089,7 @@
                     chatHistory.appendChild(messageElement);
 
                     // 建立 WebSocket 连接进行流式输出
-                    await handleStreamingResponse(query, filter, contentElement);
+                    await handleStreamingResponse(query, filter, contentElement, requestSessionId);
                 } else {
                     // 直接添加格式化后的答案
                     addMessage('system', data.answer);
@@ -1041,6 +1111,9 @@
             } finally {
                 // 清除正在响应标志
                 isResponseInProgress = false;
+                newSessionBtn.disabled = false;
+                clearHistoryBtn.disabled = false;
+                if (!currentSessionId && sessions.length) await selectSession(sessions[0].session_id);
 
                 // 滚动到底部
                 scrollToBottom();
@@ -1048,7 +1121,7 @@
         }
 
         // 处理流式响应
-        async function handleStreamingResponse(query, filter, contentElement) {
+        async function handleStreamingResponse(query, filter, contentElement, sessionId) {
             // 关闭现有连接
             if (socket && socket.readyState === WebSocket.OPEN) {
                 socket.close();
@@ -1072,7 +1145,7 @@
                     socket.send(JSON.stringify({
                         query: query,
                         source_filter: filter,
-                        session_id: currentSessionId
+                        session_id: sessionId
                     }));
                 };
 

@@ -64,6 +64,9 @@ rag_qa/models/
 # Classification training checkpoints
 # ==============================
 rag_qa/classify_data/**/checkpoint-*/
+rag_qa/classify_data/devdocs_classify/bert_results_devdocs/
+rag_qa/classify_data/devdocs_classify/bert_results_devdocs_v2/
+rag_qa/classify_data/devdocs_classify/res_bert_query_classifier_devdocs_v2b/
 
 # Training state files
 rag_qa/classify_data/**/*.pt
@@ -71,7 +74,7 @@ rag_qa/classify_data/**/*.bin
 rag_qa/classify_data/**/*.pth
 
 # ==============================
-# Historical training results
+# Training results
 # ==============================
 rag_qa/core/bert_results/
 
@@ -79,8 +82,15 @@ rag_qa/core/bert_results/
 # Milvus and local databases
 # ==============================
 milvus_data/
+*.db
+*.db-wal
+*.db-shm
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 
 # ==============================
 # Generated files
@@ -91,12 +101,22 @@ outputs/
 # Removed knowledge-base snapshots
 rag_qa/data/_removed/
 
-# Third-party BGE tutorials
-rag_qa/data/bge_data/
-
-# Third-party BGE tutorials
+# Third-party BGE documents
 rag_qa/data/bge_data/
 
 # Intermediate evaluation outputs
 eval/results/*
-!eval/results/phase10_final_acceptance.md
+
+# Local assistant notes and private analysis
+.workbuddy/
+docs/interview/
+docs/optimization/
+
+# Raw 100-question evaluation materials: provenance/distribution review pending
+# Do not ignore all JSON/JSONL: public summaries and synthetic fixtures are required.
+eval/build_devdocs_testset.py
+eval/datasets/devdocs_testset_v1.jsonl
+eval/datasets/devdocs_testset_v2.jsonl
+eval/baselines/devdocs_v1_20261124.json
+eval/baselines/final_retrieval_fix_cases_20261126.json
+eval/reviews/
